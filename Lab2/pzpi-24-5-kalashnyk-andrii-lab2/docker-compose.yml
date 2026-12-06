@@ -1,0 +1,28 @@
+# PostgreSQL 16: робоча БД aquastar і тестова aquastar_test.
+services:
+  db:
+    image: postgres:16
+    container_name: aquastar-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: aquastar
+      POSTGRES_PASSWORD: aquastar
+      POSTGRES_DB: aquastar
+      TZ: UTC
+      PGTZ: UTC
+    ports:
+      - "5432:5432"
+    volumes:
+      # Дані БД зберігаються в іменованому томі й не зникають після перезапуску контейнера
+      - pgdata:/var/lib/postgresql/data
+      # Скрипти ініціалізації виконуються один раз, при першому створенні тому
+      - ./docker/postgres-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      # -h localhost: «healthy» лише після справжнього старту (а не під час init-скриптів)
+      test: ["CMD-SHELL", "pg_isready -h localhost -U aquastar -d aquastar"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  pgdata:
