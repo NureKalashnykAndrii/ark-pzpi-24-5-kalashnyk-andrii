@@ -1,0 +1,1878 @@
+Харківський національний університет радіоелектроніки
+
+Факультет комп’ютерних наук
+
+Кафедра програмної інженерії
+
+З В І Т
+
+до лабораторної роботи № 3
+
+з дисципліни “Аналіз та рефакторинг коду”
+
+на тему: “Розробка бізнес логіки та функцій адміністрування
+
+серверної частини системи”
+
+Виконав:                                Перевірив:
+здобувач осв. гр. ПЗПІ-24-5             асистент кафедри ПІ,
+Калашник Андрій Миколайович             Дашенков Дмитро Сергійович
+
+Харків 2026
+
+ЗМІСТ
+
+1 ЗАВДАННЯ
+2 АРХІТЕКТУРНІ РІШЕННЯ
+2.1 Шар бізнес-логіки
+2.2 Вибір технологій та інструментів
+2.3 Зміни в базі даних
+3 БІЗНЕС-ЛОГІКА СЕРВЕРНОЇ ЧАСТИНИ
+3.1 Обробка пакета показань
+3.2 Контроль якості та правила подій
+3.3 Життєвий цикл подій і сповіщення
+3.4 Аналітика і текстовий підсумок
+3.5 Фонові задачі
+3.6 Взаємодія компонентів під час обробки показань
+4 ФУНКЦІЇ АДМІНІСТРУВАННЯ
+4.1 Доступ до адміністрування
+4.2 Керування користувачами, ролями та вузлами
+4.3 Системні параметри
+4.4 Моніторинг і журнал аудиту
+4.5 Резервне копіювання, експорт і сертифікати
+5 ТЕСТУВАННЯ
+ВИСНОВКИ
+ДОДАТОК А Відеозапис
+ДОДАТОК Б Діаграми
+ДОДАТОК В Програмний код бізнес-логіки
+ДОДАТОК Г Програмний код функцій адміністрування
+
+1 ЗАВДАННЯ
+
+Мета роботи – ознайомитися з процесом розробки бізнес-логіки та функцій адміністрування серверної частини програмної системи; отримати практичні навички реалізації бізнес-логіки, функцій адміністрування, створення UML-діаграм діяльності та взаємодії, а також перевірки (тестування) роботи серверної частини.
+
+Завдання лабораторної роботи для програмної системи моніторингу акваріумів:
+
+– спроєктувати алгоритми бізнес-логіки: обробку запитів клієнтів, операції з даними та специфічні правила роботи системи;
+
+– розробити функції адміністрування: керування користувачами і ролями, налаштування системних параметрів, моніторинг активності та доступ до журналу подій;
+
+– створити програмну реалізацію бізнес-логіки та функцій адміністрування серверної частини;
+
+– перевірити роботу бізнес-логіки і адміністрування, їхню взаємодію з клієнтами та базою даних;
+
+– створити UML-діаграми діяльності та взаємодії і відеозапис тестування функцій, описаних у розділі 3.1 документа Vision & Scope.
+
+2 АРХІТЕКТУРНІ РІШЕННЯ
+
+2.1 Шар бізнес-логіки
+
+Серверна частина, створена в лабораторній роботі № 2, мала три шари: маршрутизатори, функції роботи з БД і ORM-моделі. Правила системи зачіпають кілька таблиць одночасно (наприклад, збереження показання, створення події, запис сповіщення в журнал), тому між маршрутизаторами та функціями роботи з БД додано окремий шар бізнес-логіки – пакет app/services. Загальну будову серверної частини показано на рисунку 2.1.
+
+Рисунок 2.1 – Архітектура серверної частини з шаром бізнес-логіки
+
+Маршрутизатори лишаються «тонкими»: вони перевіряють доступ, викликають функцію сервісу і повертають відповідь. Сервіс виконує всю послідовність дій в одній транзакції БД. Помилки бізнес-логіки описано класами NotFound, Conflict і InvalidValue, які один обробник у main.py перетворює на відповіді 404, 409 і 422. Завдяки цьому ті самі функції викликаються з маршрутизаторів, з планувальника фонових задач і з тестів. Модулі шару бізнес-логіки наведено в таблиці 2.1.
+
+Таблиця 2.1 – Модулі шару бізнес-логіки (app/services)
+
+Модуль | Призначення
+measurements.py | Обробка пакета показань: збереження без дублікатів, контроль якості, правила
+quality.py | Контроль якості показання: valid, suspect, invalid
+rules.py | Правила подій: вихід за межі, протікання, несправність датчика
+events.py, notifier.py | Життєвий цикл подій, сповіщення власника та їх повторення
+aggregates.py, comparison.py | Погодинні й добові агрегати, порівняння «до/після» обслуговування
+llm.py | Текстовий підсумок змін через Google Gemini або за шаблоном
+calibrations.py, retention.py | Нагадування про калібрування, очищення старих показань
+scheduler.py | Планувальник фонових задач
+admin.py, settings.py, audit.py | Адміністрування користувачів і вузлів, системні параметри, журнал аудиту
+backup.py, export.py, tls.py | Резервні копії, експорт даних, сертифікат TLS
+errors.py | Помилки бізнес-логіки та їхні HTTP-коди
+
+Повний програмний код основних модулів бізнес-логіки наведено в додатку В, а функцій адміністрування – у додатку Г. UML-діаграми діяльності та послідовності, а також діаграму структури бази даних через їхній розмір винесено в додаток Б.
+
+2.2 Вибір технологій та інструментів
+
+Для фонових задач (повтор сповіщень, перерахунок агрегатів, текстові підсумки, очищення, резервні копії) не використано сторонніх бібліотек. Планувальник – це асинхронна задача asyncio, яку FastAPI запускає разом із сервером через механізм lifespan. Кожна задача виконується в окремому потоці з власною сесією БД, тому не блокує обробку запитів. Для демонстрації та адміністрування будь-яку задачу можна запустити негайно запитом адміністратора.
+
+Текстовий підсумок змін формує велика мовна модель Google Gemini. Обрано її безкоштовний тариф, достатній для кількох підсумків на добу. Запит надсилається напряму до REST API generateContent бібліотекою httpx, без окремого SDK, що спрощує заміну моделі та перевірку тестами. Назва основної моделі і запасних моделей задається у файлі .env (у роботі використано gemini-flash-lite-latest).
+
+Для роботи з сертифікатами TLS використано бібліотеку cryptography: вона читає сертифікат, перевіряє, що сертифікат і ключ утворюють пару, і генерує самопідписаний сертифікат для перевірки. Резервні копії зберігаються як JSON-знімок усіх таблиць, стиснутий gzip, – такий формат не залежить від утиліт PostgreSQL і переноситься між комп'ютерами. Зміни схеми БД внесено новою міграцією Alembic.
+
+2.3 Зміни в базі даних
+
+Проєктування алгоритмів аналітики показало потребу в окремій таблиці агрегатів. За документом Vision & Scope сирі вимірювання зберігаються обмежений строк (за замовчуванням 90 днів), а погодинні й добові агрегати – постійно. Якщо обчислювати агрегати лише під час запиту, вони зникнуть разом із сирими даними. Тому міграцією 0003 додано таблицю measurement_aggregates (акваріум, параметр, період «година» або «доба», початок періоду, мінімум, максимум, середнє і кількість показань) з унікальністю набору (акваріум, параметр, період, початок періоду). Ця ж міграція додала в таблицю system_settings п'ять параметрів бізнес-правил (таблиця 4.2).
+
+Нова таблиця не порушує третьої нормальної форми. Поки сирі показання зберігаються, агрегат дублює їх, але після очищення він стає єдиним джерелом цих даних, тобто зберігає самостійний факт, а не обчислюване значення. Оновлену діаграму структури БД наведено в додатку Б (рисунок Б.1).
+
+3 БІЗНЕС-ЛОГІКА СЕРВЕРНОЇ ЧАСТИНИ
+
+3.1 Обробка пакета показань
+
+Головний бізнес-процес системи – приймання показань від вимірювального вузла. Вузол надсилає пакет до 500 показань, який після втрати зв'язку може містити вже надіслані значення. Сервер зберігає показання запитом INSERT … ON CONFLICT DO NOTHING і обробляє лише ті, що справді додалися, у порядку часу вимірювання: спочатку визначає якість, потім перевіряє правила. Уся обробка, оновлення часу останнього зв'язку і версії прошивки виконуються в одній транзакції. Діаграму діяльності процесу наведено в додатку Б (рисунок Б.2).
+
+Нижче наведено фрагмент функції process_rows, яка зберігає пакет і запускає контроль якості й правила для кожного нового показання. Повний код модуля наведено в додатку В (лістинг В.1).
+
+ 22     query = (
+ 23         insert(Measurement)
+ 24         .values(rows)
+ 25         .on_conflict_do_nothing(index_elements=["device_id", "metric", "measured_at"])
+ 26         .returning(Measurement.id)
+ 27     )
+ 28     new_ids = list(db.scalars(query))
+ 29     events_created = 0
+ 30     if new_ids:
+ 31         new_rows = db.scalars(
+ 32             select(Measurement).where(Measurement.id.in_(new_ids)).order_by(Measurement.measured_at, Measurement.id)
+ 33         )
+ 34         for m in new_rows:
+ 35             m.quality = quality.classify(db, m)
+ 36             db.flush()  # наступні перевірки мають бачити якість цього показання
+ 37             events_created += len(rules.check_measurement(db, m, now))
+ 38     return len(new_ids), events_created
+
+3.2 Контроль якості та правила подій
+
+Якість кожного показання визначається трьома правилами. Значення поза фізичним діапазоном датчика вважається недостовірним (invalid): температура поза межами 0–50 °C (датчик DS18B20 при обриві повертає −127 °C), pH поза 0–14, рівень поза 0–100 %, ознака протікання не 0 і не 1. Сумнівним (suspect) вважається різкий стрибок відносно попереднього показання не давніше 15 хв (понад 2 °C, 0,5 pH або 15 % рівня) та «застигле» значення – 30 однакових показань температури чи pH поспіль. Інші показання достовірні (valid). Функцію визначення якості наведено нижче, повний код модуля – у додатку В (лістинг В.2).
+
+ 56 def classify(db: Session, m: Measurement) -> str:
+ 57     """Визначає якість показання. Попередні показання мають бути вже збережені (flush)."""
+ 58     value = float(m.value)
+ 59     if m.metric == "leak":
+ 60         return "valid" if value in (0.0, 1.0) else "invalid"
+ 61
+ 62     low, high = PHYSICAL_RANGE[m.metric]
+ 63     if not low <= value <= high:
+ 64         return "invalid"
+ 65
+ 66     previous = _previous_usable(db, m)
+ 67     if previous is not None and m.measured_at - previous.measured_at <= JUMP_WINDOW:
+ 68         if abs(Decimal(m.value) - previous.value) > Decimal(str(JUMP_LIMIT[m.metric])):
+ 69             return "suspect"
+ 70
+ 71     if m.metric in STUCK_METRICS and _is_stuck(db, m):
+ 72         return "suspect"
+ 73     return "valid"
+
+Після визначення якості показання перевіряється за правилами. Протікання створює подію одразу. Якщо останні fault_consecutive показань параметра недостовірні, створюється подія «несправність датчика». Для достовірних і сумнівних показань температури, pH і рівня подія «вихід за межі» створюється, коли rule_consecutive показань поспіль перебувають поза межами профілю акваріума – так система не реагує на поодинокий викид. Однакова відкрита подія для того ж акваріума і параметра не дублюється. Діаграму діяльності перевірки одного показання наведено в додатку Б (рисунок Б.3). Нижче наведено основну частину функції check_measurement, повний код модуля – у додатку В (лістинг В.3).
+
+ 36     if m.metric == "leak":
+ 37         # Протікання — подія одразу, без підтвердження кількома показаннями
+ 38         if m.quality != "invalid" and m.value == 1:
+ 39             raise_event("leak")
+ 40         return created
+ 41
+ 42     # Несправність датчика: fault_consecutive недостовірних показань поспіль
+ 43     if m.quality == "invalid":
+ 44         need = settings_service.get_int(db, "fault_consecutive")
+ 45         last = _last_readings(db, m, need, usable_only=False)
+ 46         if len(last) == need and all(r.quality == "invalid" for r in last):
+ 47             raise_event("sensor_fault")
+ 48         return created  # недостовірні показання не беруть участі в перевірці меж
+ 49
+ 50     # Вихід за межі: rule_consecutive не-invalid показань поспіль поза межами профілю
+ 51     profile = m.aquarium.profile
+ 52     if profile is None:
+ 53         return created
+ 54     need = settings_service.get_int(db, "rule_consecutive")
+ 55     last = _last_readings(db, m, need, usable_only=True)
+ 56     if len(last) == need and all(not events_service.in_bounds(profile, m.metric, r.value) for r in last):
+ 57         raise_event("out_of_range")
+ 58     return created
+
+3.3 Життєвий цикл подій і сповіщення
+
+Стан події не зберігається, а обчислюється з дат: подія активна, доки її не підтверджено, підтверджена після запиту POST /api/events/{id}/acknowledge і усунена після POST /api/events/{id}/resolve. Підтвердити можна лише активну подію. Усунути подію можна тільки тоді, коли параметр повернувся в норму: останнє показання в межах профілю, датчик протікання показує 0 або датчик знову передає достовірні значення. Інакше сервер відповідає кодом 409 з поясненням. Функцію усунення події наведено нижче, повний код модуля – у додатку В (лістинг В.4).
+
+104 def resolve(db: Session, event: Event, user: User, now: datetime) -> Event:
+105     """Усунення події: лише якщо параметр повернувся в норму. Підтвердження не обов'язкове."""
+106     if event.resolved_at is not None:
+107         raise Conflict("Подію вже усунено")
+108     reason = why_not_normal(db, event)
+109     if reason is not None:
+110         raise Conflict(reason)
+111     event.resolved_at = now
+112     audit(db, user.id, "event.resolve", {"event_id": event.id})
+113     db.commit()
+114     return event
+
+Під час створення події власник одразу отримує сповіщення, а в журнал аудиту записується дія event.notify. Сповіщення надсилається через інтерфейс Notifier: зараз його реалізація виводить повідомлення в журнал сервера, а push-сповіщення мобільного застосунку буде підключено заміною реалізації. Доки подію не підтверджено, фонова задача повторює сповіщення через notify_repeat_min хвилин.
+
+ 50 def repeat_due(db: Session, now: datetime) -> dict:
+ 51     """Задача планувальника: повторює сповіщення для непідтверджених і неусунутих подій,
+ 52     якщо від останнього минуло більше notify_repeat_min хвилин."""
+ 53     threshold = now - timedelta(minutes=settings_service.get_int(db, "notify_repeat_min"))
+ 54     query = select(Event).where(
+ 55         Event.acknowledged_at.is_(None),
+ 56         Event.resolved_at.is_(None),
+ 57         or_(Event.last_notified_at.is_(None), Event.last_notified_at <= threshold),
+ 58     )
+ 59     events = list(db.scalars(query))
+ 60     for event in events:
+ 61         notify(db, event, now)
+ 62     db.commit()
+ 63     return {"notified": len(events)}
+
+3.4 Аналітика і текстовий підсумок
+
+Агрегати рахуються лише за достовірними та сумнівними показаннями. Година визначається за UTC, а доба – за часовим поясом власника акваріума, щоб добова статистика збігалася з його календарним днем. Фонова задача щогодини перераховує агрегати за останні 48 год, тому враховуються і пізні пакети з буфера вузла. Нижче наведено SQL-запит добових агрегатів, повний код модуля – у додатку В (лістинг В.5).
+
+ 37 # Доба власника: date_trunc у його поясі, потім назад в UTC. Дані беремо з запасом 2 доби,
+ 38 # щоб кожна доба, що перетинає [start; end), була порахована повністю
+ 39 _DAILY_SELECT = """
+ 40     INSERT INTO measurement_aggregates (aquarium_id, metric, period, bucket_start, min_value, max_value, avg_value, count)
+ 41     SELECT * FROM (
+ 42         SELECT m.aquarium_id, m.metric, 'day' AS period,
+ 43                date_trunc('day', m.measured_at AT TIME ZONE u.timezone) AT TIME ZONE u.timezone AS bucket_start,
+ 44                min(m.value), max(m.value), round(avg(m.value), 3), count(*)
+ 45         FROM measurements m
+ 46         JOIN aquariums a ON a.id = m.aquarium_id
+ 47         JOIN users u ON u.id = a.owner_id
+ 48         WHERE m.quality <> 'invalid'
+ 49           AND m.measured_at >= CAST(:start AS timestamptz) - interval '2 days'
+ 50           AND m.measured_at < CAST(:end AS timestamptz) + interval '2 days'
+ 51         GROUP BY m.aquarium_id, m.metric, u.timezone, date_trunc('day', m.measured_at AT TIME ZONE u.timezone)
+ 52     ) AS days
+ 53     WHERE bucket_start < CAST(:end AS timestamptz) AND bucket_start + interval '1 day' > CAST(:start AS timestamptz)
+ 54 """
+
+Для кожного запису обслуговування сервер порівнює параметри у вікні comparison_window_h (за замовчуванням 24 год) до і після обслуговування: мінімум, середнє, максимум, кількість показань і різницю середніх. Після завершення вікна формується текстовий підсумок з 3–5 речень. Великій мовній моделі передаються лише тип обслуговування і агреговані цифри, без примітки, імен та адрес електронної пошти, а інструкція забороняє поради з лікування риб і дозування речовин. Якщо ключа немає, вичерпано добовий ліміт llm_daily_limit або модель недоступна, підсумок будується шаблоном з тих самих цифр, тому функція працює завжди. Діаграму діяльності наведено в додатку Б (рисунок Б.4).
+
+Безкоштовний тариф Gemini іноді відповідає кодом 503 (модель перевантажена), тому кожна модель отримує до трьох спроб з паузами 2 і 4 с, після чого сервер переходить до запасної моделі. Помилки ключа чи запиту (400, 401, 403) не повторюються. Нижче наведено цикл повторних спроб і основну частину функції summarize, повний код модуля – у додатку В (лістинг В.6).
+
+155     attempts = len(RETRY_DELAYS_S) + 1
+156     last_reason = "не задано модель"
+157     for model in model_names():
+158         for attempt in range(1, attempts + 1):
+159             try:
+160                 return _request_once(model, body), model
+161             except _AttemptFailed as exc:
+162                 last_reason = exc.reason
+163                 logger.warning("Gemini %s, спроба %d/%d: %s", model, attempt, attempts, exc.reason)
+164                 if not exc.retryable:
+165                     raise LlmUnavailable(exc.reason) from exc
+166                 if attempt < attempts:
+167                     _pause(RETRY_DELAYS_S[attempt - 1])
+168         logger.warning("Gemini %s вичерпала спроби, пробуємо наступну модель", model)
+169     raise LlmUnavailable(last_reason)
+212     data = comparison.compare(db, record, now)
+213     if not data["complete"]:
+214         raise Conflict("Вікно порівняння ще не завершене — підсумок можна отримати пізніше")
+215     locale = record.aquarium.owner.locale if record.aquarium.owner.locale in SYSTEM_PROMPT else "uk"
+216
+217     called_model = False
+218     if not settings.gemini_api_key:
+219         path = "fallback: немає ключа"
+220     elif model_calls_today(db, now) >= settings_service.get_int(db, "llm_daily_limit"):
+221         path = "fallback: вичерпано добовий ліміт"
+222     else:
+223         called_model = True
+224         try:
+225             record.llm_summary, model = call_gemini(_model_payload(data, locale), locale)
+226             path = f"model: {model}"
+227         except LlmUnavailable as exc:
+228             logger.warning("Gemini недоступна: %s", exc)
+229             path = f"fallback: {exc}"
+230     if not path.startswith("model:"):
+231         record.llm_summary = template_summary(data, locale)
+232
+233     audit(db, user_id, "llm.summary", {"maintenance_id": record.id, "path": path, "called_model": called_model})
+234     db.commit()
+235     return record
+
+3.5 Фонові задачі
+
+Задачі планувальника наведено нижче: кожна має функцію і період запуску в секундах. Очищення раз на добу видаляє показання, старші за raw_retention_days, крім тих, на які посилаються події, а перед видаленням дописує відсутні агрегати за цей період.
+
+ 30 JOBS: dict[str, Job] = {
+ 31     "notify": Job(notifier.repeat_due, 60, "Повтор сповіщень про непідтверджені події"),
+ 32     "rollup": Job(aggregates.rollup, 3600, "Перерахунок агрегатів за останні 48 год"),
+ 33     "llm": Job(llm.run_pending, 600, "Текстові підсумки для завершених вікон порівняння"),
+ 34     "retention": Job(retention.run, 86400, "Очищення старих сирих показань"),
+ 35     "backup": Job(backup.create, 86400, "Резервна копія БД"),
+ 36 }
+ 12 def run(db: Session, now: datetime) -> dict:
+ 13     """Задача планувальника (раз на добу).
+ 14
+ 15     1. Дописує відсутні агрегати за період, що видаляється, — щоб статистика не загубилася.
+ 16        Наявні агрегати не перезаписуються: при повторних запусках від старих періодів лишаються
+ 17        лише показання з подіями, і перерахунок за ними зіпсував би статистику.
+ 18     2. Видаляє показання, старші за raw_retention_days, крім тих, на які посилаються події.
+ 19     """
+ 20     cutoff = now - timedelta(days=settings_service.get_int(db, "raw_retention_days"))
+ 21     oldest = db.scalar(select(func.min(Measurement.measured_at)).where(Measurement.measured_at < cutoff))
+ 22     if oldest is None:
+ 23         return {"deleted": 0, "cutoff": cutoff}
+ 24     aggregates.recompute(db, oldest, cutoff, overwrite=False)
+ 25     referenced = exists().where(Event.measurement_id == Measurement.id)
+ 26     result = db.execute(delete(Measurement).where(Measurement.measured_at < cutoff, ~referenced))
+ 27     db.commit()
+ 28     return {"deleted": result.rowcount, "cutoff": cutoff}
+
+3.6 Взаємодія компонентів під час обробки показань
+
+Обмін повідомленнями між компонентами під час приймання пакета показань наведено на діаграмі послідовності в додатку Б (рисунок Б.5). Маршрутизатор перевіряє ключ вузла, сервіс measurements зберігає показання і для кожного нового викликає функції модулів quality (визначення якості) і rules (перевірка правил). Якщо правило спрацювало, модуль events створює подію, а notifier сповіщає власника, а в кінці сервіс фіксує транзакцію.
+
+4 ФУНКЦІЇ АДМІНІСТРУВАННЯ
+
+4.1 Доступ до адміністрування
+
+Функції адміністрування доступні через REST API з префіксом /api/admin лише користувачам з роллю admin. Перевірку виконує залежність require_admin, підключена до всього маршрутизатора, тому жоден адміністративний ендпоінт не можна залишити без перевірки. Звичайний користувач отримує код 403: існування адміністративного API не є таємницею, на відміну від чужих ресурсів, для яких сервер повертає 404.
+
+ 33 def require_admin(user: User = Depends(get_current_user)) -> User:
+ 34     """Пропускає лише адміністратора; іншим користувачам — 403 (існування адмін-API не є таємницею)."""
+ 35     if user.role != "admin":
+ 36         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Потрібні права адміністратора")
+ 37     return user
+ 39 router = APIRouter(
+ 40     prefix="/admin",
+ 41     tags=["Адміністрування"],
+ 42     dependencies=[Depends(require_admin)],
+ 43     responses={403: {"description": "Потрібні права адміністратора"}},
+ 44 )
+
+Адміністративні ендпоінти наведено в таблиці 4.1. Кожна дія, що змінює дані, записується в журнал аудиту.
+
+Таблиця 4.1 – Ендпоінти адміністрування
+
+Метод і шлях | Призначення
+GET /api/admin/users | Пошук користувачів за email або ім'ям, фільтри за роллю й активністю
+PATCH /api/admin/users/{id} | Зміна ролі, блокування і розблокування
+GET /api/admin/devices | Усі вузли: власник, акваріум, час зв'язку, прошивка, стан online
+POST /api/admin/devices/{id}/revoke | Відкликання ключа вузла
+POST /api/admin/devices/{id}/rotate-key | Видача нового ключа вузла
+GET /api/admin/settings | Системні параметри з межами й описом
+PUT /api/admin/settings/{key} | Зміна системного параметра
+GET /api/admin/audit-log | Журнал аудиту з фільтрами
+GET /api/admin/stats | Статистика системи
+POST /api/admin/jobs/{name}/run | Негайний запуск фонової задачі
+POST, GET /api/admin/backups | Створення резервної копії, список копій
+GET /api/admin/backups/{name} | Завантаження файла копії
+POST /api/admin/backups/upload | Імпорт копії з файла
+POST /api/admin/backups/{name}/restore | Відновлення системи з копії
+DELETE /api/admin/backups/{name} | Видалення копії
+GET /api/admin/export | Експорт таблиці у JSON або CSV
+GET, POST /api/admin/tls | Інформація про сертифікат TLS, завантаження нового
+
+Повний код маршрутизатора адміністрування наведено в додатку Г (лістинг Г.4).
+
+4.2 Керування користувачами, ролями та вузлами
+
+Адміністратор знаходить користувачів за частиною email або імені, змінює їхню роль і блокує обліковий запис. Заблокований користувач не може увійти і отримує 401 на будь-який запит зі старим токеном. Заблокувати себе або зняти з себе роль адміністратора не можна, щоб система не залишилася без адміністратора. Функцію зміни користувача наведено нижче, повний код модуля – у додатку Г (лістинг Г.1).
+
+ 29 def update_user(db: Session, admin: User, user_id: int, role: str | None, is_active: bool | None) -> User:
+ 30     """Змінює роль або блокує/розблоковує користувача.
+ 31
+ 32     Заблокувати себе чи зняти з себе права адміністратора не можна — інакше система може лишитися без адміна.
+ 33     """
+ 34     user = db.get(User, user_id)
+ 35     if user is None:
+ 36         raise NotFound("Користувача не знайдено")
+ 37     if user.id == admin.id and (is_active is False or role == "user"):
+ 38         raise Conflict("Не можна заблокувати себе або зняти з себе роль адміністратора")
+ 39     changes = {}
+ 40     if role is not None and role != user.role:
+ 41         changes["role"] = [user.role, role]
+ 42         user.role = role
+ 43     if is_active is not None and is_active != user.is_active:
+ 44         changes["is_active"] = [user.is_active, is_active]
+ 45         user.is_active = is_active
+ 46     audit(db, admin.id, "admin.user_update", {"user_id": user.id, "changes": changes})
+ 47     db.commit()
+ 48     return user
+
+Для вимірювальних вузлів адміністратор бачить стан зв'язку (вузол вважається на зв'язку, якщо виходив на зв'язок не пізніше трьох періодів вимірювань тому), відкликає ключ або видає новий. Старий ключ перестає діяти одразу, а новий показується лише один раз.
+
+101 def rotate_device_key(db: Session, admin: User, device_id: int) -> tuple[Device, str]:
+102     """Видає новий ключ (старий одразу перестає діяти) і активує вузол. Ключ показується один раз."""
+103     device = _device(db, device_id)
+104     api_key = generate_device_key()
+105     device.api_key_hash = hash_device_key(api_key)
+106     device.is_active = True
+107     audit(db, admin.id, "admin.device_rotate_key", {"device_id": device.id})
+108     db.commit()
+109     return device, api_key
+
+4.3 Системні параметри
+
+Усі параметри бізнес-правил зберігаються в таблиці system_settings і описані в реєстрі з допустимими межами та значенням за замовчуванням (таблиця 4.2). Значення поза межами відхиляється з кодом 422, а при зміні записується, хто і коли її виконав. Зміна діє одразу: наприклад, після зміни rule_consecutive з 3 на 2 подія «вихід за межі» створюється вже після двох показань поспіль. Функцію зміни параметра наведено після таблиці 4.2, повний код модуля – у додатку Г (лістинг Г.2).
+
+Таблиця 4.2 – Системні параметри
+
+Параметр | Типове значення | Межі | Призначення
+default_interval_s | 60 | 10–3600 | Період вимірювань нового вузла, с
+raw_retention_days | 90 | 7–3650 | Строк зберігання сирих показань, діб
+calibration_interval_days | 30 | 1–365 | Інтервал між калібруваннями, діб
+llm_daily_limit | 50 | 0–10000 | Звернень до мовної моделі за добу
+rule_consecutive | 3 | 1–20 | Показань поспіль поза межами для події
+fault_consecutive | 3 | 1–20 | Недостовірних поспіль для несправності
+notify_repeat_min | 15 | 1–1440 | Повтор непідтвердженого сповіщення, хв
+comparison_window_h | 24 | 1–168 | Вікно порівняння «до/після», год
+backup_keep | 7 | 1–100 | Кількість збережених резервних копій
+
+ 69 def set_value(db: Session, key: str, value: int, user_id: int) -> SystemSetting:
+ 70     """Змінює параметр (без commit). Невідомий ключ — NotFound, значення поза межами — InvalidValue."""
+ 71     spec = REGISTRY.get(key)
+ 72     if spec is None:
+ 73         raise NotFound(f"Параметр {key} не знайдено")
+ 74     if not spec.min <= value <= spec.max:
+ 75         raise InvalidValue(f"Значення {key} має бути від {spec.min} до {spec.max}")
+ 76     row = db.get(SystemSetting, key)
+ 77     if row is None:
+ 78         row = SystemSetting(key=key, value=str(value))
+ 79         db.add(row)
+ 80     row.value = str(value)
+ 81     row.updated_at = datetime.now(timezone.utc)
+ 82     row.updated_by = user_id
+ 83     return row
+
+4.4 Моніторинг і журнал аудиту
+
+Журнал аудиту (таблиця audit_log) фіксує входи і невдалі спроби входу, реєстрацію, зміну і видалення облікових записів, підтвердження й усунення подій, сповіщення, звернення до мовної моделі, усі дії адміністратора та необроблені помилки сервера. Адміністратор переглядає журнал з фільтрами за префіксом дії (наприклад, «auth.» або «admin.»), користувачем і проміжком часу. Запит статистики повертає кількість користувачів і акваріумів, вузлів на зв'язку і поза ним, відкритих подій за типами, показань за останні 24 год і звернень до мовної моделі за поточну добу. Нижче наведено функцію читання журналу аудиту з фільтрами (додаток Г, лістинг Г.1).
+
+114 def list_audit(
+115     db: Session, action: str | None, user_id: int | None, date_from: datetime | None, date_to: datetime | None,
+116     limit: int, offset: int,
+117 ) -> list[dict]:
+118     """Записи журналу аудиту, найновіші спочатку. action — префікс (напр. «auth.» або «admin.»)."""
+119     query = select(AuditLog, User.email).outerjoin(User, User.id == AuditLog.user_id)
+120     if action:
+121         query = query.where(AuditLog.action.startswith(action, autoescape=True))
+122     if user_id is not None:
+123         query = query.where(AuditLog.user_id == user_id)
+124     if date_from:
+125         query = query.where(AuditLog.created_at >= date_from)
+126     if date_to:
+127         query = query.where(AuditLog.created_at <= date_to)
+128     query = query.order_by(AuditLog.created_at.desc(), AuditLog.id.desc()).limit(limit).offset(offset)
+129     return [
+130         {"id": e.id, "user_id": e.user_id, "user_email": email, "action": e.action, "details": e.details, "created_at": e.created_at}
+131         for e, email in db.execute(query)
+132     ]
+
+4.5 Резервне копіювання, експорт і сертифікати
+
+Резервну копію можна створити вручну, а фонова задача створює її щодоби; зберігаються останні backup_keep копій. Відновлення виконується однією транзакцією: таблиці очищаються, рядки вставляються в порядку зовнішніх ключів, а лічильники ідентифікаторів встановлюються за найбільшим значенням. Якщо файл пошкоджений або виникла помилка, транзакція відкочується і дані залишаються без змін. Ім'я файла перевіряється, щоб запит не міг звернутися до файла поза папкою копій. Нижче наведено основну частину функції відновлення, повний код модуля – у додатку Г (лістинг Г.3).
+
+149     data = load(existing_path(name).read_bytes())
+150     tables = [Base.metadata.tables[n] for n in TABLE_ORDER]
+151     db.execute(text("TRUNCATE " + ", ".join(t.name for t in tables) + " RESTART IDENTITY CASCADE"))
+152     counts = {}
+153     for table in tables:
+154         rows = data["tables"].get(table.name, [])
+155         if rows:
+156             values = [{c.name: _db_value(c, row.get(c.name)) for c in table.columns if c.name in row} for row in rows]
+157             db.execute(table.insert(), values)
+158         counts[table.name] = len(rows)
+159         if "id" in table.columns:
+160             db.execute(
+161                 text(f"SELECT setval(pg_get_serial_sequence('{table.name}', 'id'), COALESCE(MAX(id), 1), MAX(id) IS NOT NULL) FROM {table.name}")
+162             )
+163     # Адміністратора, що відновлює, у копії може не бути — тоді запис без user_id
+164     actor = user_id if db.get(User, user_id) is not None else None
+165     audit(db, actor, "backup.restore", {"name": name, "rows": sum(counts.values())})
+166     db.commit()
+167     return {"name": name, "restored_rows": counts}
+
+Окремі таблиці (акваріуми, профілі меж, вимірювання, журнал обслуговування, системні параметри) експортуються у форматах JSON і CSV, а файл копії можна завантажити на інший сервер і відновити з нього систему. Для сертифіката TLS адміністратор бачить, кому і до якої дати його видано, кількість днів до завершення строку і попередження, якщо лишилося менше 30 днів. Новий сертифікат приймається лише разом з відповідним ключем. Обмін повідомленнями під час відновлення з резервної копії показано на діаграмі послідовності в додатку Б (рисунок Б.6).
+
+5 ТЕСТУВАННЯ
+
+Бізнес-логіку і функції адміністрування перевірено автоматичними тестами pytest, які працюють з окремою тестовою БД aquastar_test і звертаються до сервера через TestClient. Звернення до Gemini в тестах замінено імітацією, тому тести не залежать від мережі. Склад тестів наведено в таблиці 5.1.
+
+Таблиця 5.1 – Автоматичні тести
+
+Файл | Що перевіряється | Тестів
+test_rules_events.py | Правила якості, три типи подій без дублікатів, повторний пакет без нових подій, підтвердження та усунення, повтор сповіщень | 18
+test_analytics.py | Агрегати з часовим поясом, порівняння «до/після», підсумок моделі й шаблоном, повтори і запасні моделі Gemini, добовий ліміт, нагадування про калібрування, очищення, експорт своїх даних, аудит, обробка помилки 500 | 19
+test_admin.py | Код 403 для звичайного користувача, блокування, заборона блокувати себе, параметри, журнал, статистика, відкликання і заміна ключа, резервна копія і відновлення, експорт, сертифікат TLS, ручний запуск задач | 20
+Тести лабораторної роботи № 2 | CRUD, автентифікація, приймання показань | 30
+
+Результат запуску всіх тестів:
+
+87 passed, 1 warning in 122.95s (0:02:02)
+
+Окрім автоматичних тестів, бізнес-процеси перевірено вручну через Swagger UI, емулятор вимірювального вузла і клієнт БД DBeaver; цю перевірку показано у відеозаписі (додаток А).
+
+ВИСНОВКИ
+
+У ході лабораторної роботи для системи моніторингу акваріумів спроєктовано та реалізовано бізнес-логіку і функції адміністрування серверної частини. До архітектури додано шар бізнес-логіки, який виконує багатокрокові операції в одній транзакції і використовується однаково маршрутизаторами, планувальником фонових задач і тестами.
+
+Реалізовано контроль якості вимірювань, правила створення подій з захистом від хибних спрацювань і дублікатів, життєвий цикл подій з повторенням сповіщень, погодинні й добові агрегати з урахуванням часового поясу, порівняння параметрів до і після обслуговування та текстовий підсумок змін через Google Gemini з повторними спробами, запасними моделями і шаблоном на випадок недоступності моделі.
+
+Функції адміністрування охоплюють керування користувачами, ролями і вузлами, системні параметри з перевіркою меж, журнал аудиту, статистику, резервне копіювання і відновлення, експорт даних та керування сертифікатом TLS. Алгоритми описано UML-діаграмами діяльності, а обмін повідомленнями між компонентами – діаграмами послідовності. Коректність роботи підтверджено автоматичними тестами і відеозаписом перевірки.
+
+ДОДАТОК А
+
+Відеозапис
+
+Відеозапис до лабораторної роботи YouTube:
+
+https://youtu.be/upODcisC8ZE
+
+Хронологічний опис відеозапису:
+
+00:00 Вступ
+00:40 Контроль якості та події з тестових даних
+02:11 Підтвердження та усунення подій
+03:36 Взаємодія з IoT-клієнтом: нові події і сповіщення
+05:00 Аналітика: агрегати, порівняння і текстовий підсумок
+06:16 Керування користувачами і ролями
+07:41 Системні параметри і журнал аудиту
+08:45 Вузли, резервне копіювання і відновлення
+10:20 Автоматичні тести
+
+ДОДАТОК Б
+
+Діаграми
+
+Рисунок Б.1 – Діаграма структури бази даних (з таблицею measurement_aggregates)
+
+Рисунок Б.2 – Діаграма діяльності: обробка пакета показань
+
+Рисунок Б.3 – Діаграма діяльності: контроль якості і перевірка правил для показання
+
+Рисунок Б.4 – Діаграма діяльності: формування текстового підсумку
+
+Рисунок Б.5 – Діаграма послідовності: обробка пакета показань
+
+Рисунок Б.6 – Діаграма послідовності: відновлення системи з резервної копії
+
+ДОДАТОК В
+
+Програмний код бізнес-логіки
+
+Повний програмний код серверної частини розміщено в репозиторії GitHub:
+
+https://github.com/NureKalashnykAndrii/ark-pzpi-24-5-kalashnyk-andrii/tree/main/Lab3/pzpi-24-5-kalashnyk-andrii-lab3
+
+В.1 Файл app/services/measurements.py
+
+  1 """Обробка показань від вузла: збереження, контроль якості, правила, події."""
+  2 from datetime import datetime
+  3
+  4 from sqlalchemy import select
+  5 from sqlalchemy.dialects.postgresql import insert
+  6 from sqlalchemy.orm import Session
+  7
+  8 from app.crud import devices as devices_crud
+  9 from app.models import Device, Measurement
+ 10 from app.schemas.measurement import MeasurementBatch
+ 11 from app.services import quality, rules
+ 12
+ 13
+ 14 def process_rows(db: Session, rows: list[dict], now: datetime) -> tuple[int, int]:
+ 15     """Зберігає показання і обробляє кожне нове в хронологічному порядку (без commit).
+ 16
+ 17     1. INSERT … ON CONFLICT DO NOTHING RETURNING id — дублікати не зберігаються і не обробляються повторно.
+ 18     2. Для кожного нового показання: контроль якості → quality.
+ 19     3. Перевірка правил → можливо, нова подія і сповіщення.
+ 20     Повертає (скільки нових показань, скільки створено подій).
+ 21     """
+ 22     query = (
+ 23         insert(Measurement)
+ 24         .values(rows)
+ 25         .on_conflict_do_nothing(index_elements=["device_id", "metric", "measured_at"])
+ 26         .returning(Measurement.id)
+ 27     )
+ 28     new_ids = list(db.scalars(query))
+ 29     events_created = 0
+ 30     if new_ids:
+ 31         new_rows = db.scalars(
+ 32             select(Measurement).where(Measurement.id.in_(new_ids)).order_by(Measurement.measured_at, Measurement.id)
+ 33         )
+ 34         for m in new_rows:
+ 35             m.quality = quality.classify(db, m)
+ 36             db.flush()  # наступні перевірки мають бачити якість цього показання
+ 37             events_created += len(rules.check_measurement(db, m, now))
+ 38     return len(new_ids), events_created
+ 39
+ 40
+ 41 def ingest_batch(db: Session, device: Device, batch: MeasurementBatch, now: datetime) -> dict:
+ 42     """Приймає пакет від вузла: обробка показань, оновлення last_seen_at і прошивки — одна транзакція."""
+ 43     rows = [
+ 44         {
+ 45             "device_id": device.id,
+ 46             "aquarium_id": device.aquarium_id,
+ 47             "metric": r.metric,
+ 48             "value": r.value,
+ 49             "raw_value": r.raw_value,
+ 50             "measured_at": r.measured_at,
+ 51         }
+ 52         for r in batch.readings
+ 53     ]
+ 54     accepted, events_created = process_rows(db, rows, now)
+ 55     devices_crud.touch(db, device, batch.firmware_version)
+ 56     db.commit()
+ 57     return {"accepted": accepted, "duplicates": len(rows) - accepted, "events_created": events_created}
+
+В.2 Файл app/services/quality.py
+
+  1 """Контроль якості показань: valid, suspect (підозріле) або invalid (недостовірне)."""
+  2 from datetime import timedelta
+  3 from decimal import Decimal
+  4
+  5 from sqlalchemy import select
+  6 from sqlalchemy.orm import Session
+  7
+  8 from app.models import Measurement
+  9
+ 10 # Фізично можливі значення. DS18B20 при обриві дає −127 °C, при збої живлення — 85 °C
+ 11 PHYSICAL_RANGE: dict[str, tuple[float, float]] = {
+ 12     "temperature": (0.0, 50.0),
+ 13     "ph": (0.0, 14.0),
+ 14     "level": (0.0, 100.0),
+ 15 }
+ 16 # Різкий стрибок відносно попереднього показання — підозріло
+ 17 JUMP_LIMIT: dict[str, float] = {"temperature": 2.0, "ph": 0.5, "level": 15.0}
+ 18 JUMP_WINDOW = timedelta(minutes=15)
+ 19 # «Застигле» значення: стільки однакових показань поспіль — підозріло (датчик міг зависнути)
+ 20 STUCK_COUNT = 30
+ 21 STUCK_METRICS = ("temperature", "ph")
+ 22
+ 23
+ 24 def _previous_usable(db: Session, m: Measurement) -> Measurement | None:
+ 25     """Попереднє за часом не-invalid показання того ж акваріума і параметра."""
+ 26     query = (
+ 27         select(Measurement)
+ 28         .where(
+ 29             Measurement.aquarium_id == m.aquarium_id,
+ 30             Measurement.metric == m.metric,
+ 31             Measurement.measured_at < m.measured_at,
+ 32             Measurement.quality != "invalid",
+ 33         )
+ 34         .order_by(Measurement.measured_at.desc())
+ 35         .limit(1)
+ 36     )
+ 37     return db.scalar(query)
+ 38
+ 39
+ 40 def _is_stuck(db: Session, m: Measurement) -> bool:
+ 41     """Останні STUCK_COUNT показань (включно з поточним) абсолютно однакові."""
+ 42     query = (
+ 43         select(Measurement.value)
+ 44         .where(
+ 45             Measurement.aquarium_id == m.aquarium_id,
+ 46             Measurement.metric == m.metric,
+ 47             Measurement.measured_at <= m.measured_at,
+ 48         )
+ 49         .order_by(Measurement.measured_at.desc())
+ 50         .limit(STUCK_COUNT)
+ 51     )
+ 52     values = list(db.scalars(query))
+ 53     return len(values) == STUCK_COUNT and len(set(values)) == 1
+ 54
+ 55
+ 56 def classify(db: Session, m: Measurement) -> str:
+ 57     """Визначає якість показання. Попередні показання мають бути вже збережені (flush)."""
+ 58     value = float(m.value)
+ 59     if m.metric == "leak":
+ 60         return "valid" if value in (0.0, 1.0) else "invalid"
+ 61
+ 62     low, high = PHYSICAL_RANGE[m.metric]
+ 63     if not low <= value <= high:
+ 64         return "invalid"
+ 65
+ 66     previous = _previous_usable(db, m)
+ 67     if previous is not None and m.measured_at - previous.measured_at <= JUMP_WINDOW:
+ 68         if abs(Decimal(m.value) - previous.value) > Decimal(str(JUMP_LIMIT[m.metric])):
+ 69             return "suspect"
+ 70
+ 71     if m.metric in STUCK_METRICS and _is_stuck(db, m):
+ 72         return "suspect"
+ 73     return "valid"
+
+В.3 Файл app/services/rules.py
+
+  1 """Правила системи: перевірка нового показання і створення подій
+  2 (вихід за межі профілю, протікання, несправність датчика)."""
+  3 from datetime import datetime
+  4
+  5 from sqlalchemy import select
+  6 from sqlalchemy.orm import Session
+  7
+  8 from app.models import Event, Measurement
+  9 from app.services import events as events_service
+ 10 from app.services import settings as settings_service
+ 11
+ 12
+ 13 def _last_readings(db: Session, m: Measurement, count: int, usable_only: bool) -> list[Measurement]:
+ 14     """Останні count показань параметра акваріума до поточного включно (найновіші спочатку)."""
+ 15     query = select(Measurement).where(
+ 16         Measurement.aquarium_id == m.aquarium_id,
+ 17         Measurement.metric == m.metric,
+ 18         Measurement.measured_at <= m.measured_at,
+ 19     )
+ 20     if usable_only:
+ 21         query = query.where(Measurement.quality != "invalid")
+ 22     return list(db.scalars(query.order_by(Measurement.measured_at.desc()).limit(count)))
+ 23
+ 24
+ 25 def check_measurement(db: Session, m: Measurement, now: datetime) -> list[Event]:
+ 26     """Застосовує правила до показання з уже визначеною якістю. Повертає створені події.
+ 27
+ 28     Однакова відкрита подія (для того ж акваріума, типу і параметра) не дублюється.
+ 29     """
+ 30     created: list[Event] = []
+ 31
+ 32     def raise_event(event_type: str) -> None:
+ 33         if events_service.find_open(db, m.aquarium_id, event_type, m.metric) is None:
+ 34             created.append(events_service.create(db, m, event_type, now))
+ 35
+ 36     if m.metric == "leak":
+ 37         # Протікання — подія одразу, без підтвердження кількома показаннями
+ 38         if m.quality != "invalid" and m.value == 1:
+ 39             raise_event("leak")
+ 40         return created
+ 41
+ 42     # Несправність датчика: fault_consecutive недостовірних показань поспіль
+ 43     if m.quality == "invalid":
+ 44         need = settings_service.get_int(db, "fault_consecutive")
+ 45         last = _last_readings(db, m, need, usable_only=False)
+ 46         if len(last) == need and all(r.quality == "invalid" for r in last):
+ 47             raise_event("sensor_fault")
+ 48         return created  # недостовірні показання не беруть участі в перевірці меж
+ 49
+ 50     # Вихід за межі: rule_consecutive не-invalid показань поспіль поза межами профілю
+ 51     profile = m.aquarium.profile
+ 52     if profile is None:
+ 53         return created
+ 54     need = settings_service.get_int(db, "rule_consecutive")
+ 55     last = _last_readings(db, m, need, usable_only=True)
+ 56     if len(last) == need and all(not events_service.in_bounds(profile, m.metric, r.value) for r in last):
+ 57         raise_event("out_of_range")
+ 58     return created
+
+В.4 Файл app/services/events.py
+
+  1 """Життєвий цикл подій: створення, підтвердження, усунення.
+  2
+  3 Статус не зберігається: resolved_at → усунено, acknowledged_at → підтверджено, інакше активна.
+  4 """
+  5 from datetime import datetime
+  6 from decimal import Decimal
+  7
+  8 from sqlalchemy import select
+  9 from sqlalchemy.orm import Session
+ 10
+ 11 from app.models import Aquarium, Event, LimitProfile, Measurement, User
+ 12 from app.services import notifier
+ 13 from app.services.audit import audit
+ 14 from app.services.errors import Conflict, NotFound
+ 15
+ 16 # Які поля профілю задають межі для кожного параметра
+ 17 PROFILE_FIELDS = {"temperature": ("temp_min", "temp_max"), "ph": ("ph_min", "ph_max"), "level": ("level_min", "level_max")}
+ 18
+ 19
+ 20 def in_bounds(profile: LimitProfile, metric: str, value: Decimal) -> bool:
+ 21     """Чи лежить значення в межах профілю (межі включно)."""
+ 22     low_field, high_field = PROFILE_FIELDS[metric]
+ 23     return getattr(profile, low_field) <= value <= getattr(profile, high_field)
+ 24
+ 25
+ 26 def find_open(db: Session, aquarium_id: int, event_type: str, metric: str) -> Event | None:
+ 27     """Відкрита (неусунена) подія цього типу для акваріума і параметра."""
+ 28     query = (
+ 29         select(Event)
+ 30         .join(Event.measurement)
+ 31         .where(
+ 32             Event.type == event_type,
+ 33             Event.resolved_at.is_(None),
+ 34             Measurement.aquarium_id == aquarium_id,
+ 35             Measurement.metric == metric,
+ 36         )
+ 37         .limit(1)
+ 38     )
+ 39     return db.scalar(query)
+ 40
+ 41
+ 42 def create(db: Session, measurement: Measurement, event_type: str, now: datetime) -> Event:
+ 43     """Створює подію і одразу сповіщає власника (без commit)."""
+ 44     event = Event(measurement=measurement, type=event_type, created_at=now)
+ 45     db.add(event)
+ 46     db.flush()
+ 47     notifier.notify(db, event, now)
+ 48     return event
+ 49
+ 50
+ 51 def get_owned(db: Session, event_id: int, user: User) -> Event:
+ 52     """Подія з акваріума користувача; чужа або неіснуюча — NotFound."""
+ 53     query = (
+ 54         select(Event)
+ 55         .join(Event.measurement)
+ 56         .join(Measurement.aquarium)
+ 57         .where(Event.id == event_id, Aquarium.owner_id == user.id)
+ 58     )
+ 59     event = db.scalar(query)
+ 60     if event is None:
+ 61         raise NotFound("Подію не знайдено")
+ 62     return event
+ 63
+ 64
+ 65 def _latest(db: Session, aquarium_id: int, metric: str, usable_only: bool) -> Measurement | None:
+ 66     """Останнє за часом показання параметра (usable_only — лише не-invalid)."""
+ 67     query = select(Measurement).where(Measurement.aquarium_id == aquarium_id, Measurement.metric == metric)
+ 68     if usable_only:
+ 69         query = query.where(Measurement.quality != "invalid")
+ 70     return db.scalar(query.order_by(Measurement.measured_at.desc()).limit(1))
+ 71
+ 72
+ 73 def why_not_normal(db: Session, event: Event) -> str | None:
+ 74     """Перевіряє, чи повернувся параметр у норму. Повертає пояснення, якщо ні, або None."""
+ 75     m = event.measurement
+ 76     aquarium = m.aquarium
+ 77     if event.type == "out_of_range":
+ 78         latest = _latest(db, aquarium.id, m.metric, usable_only=True)
+ 79         if aquarium.profile is not None and latest is not None and not in_bounds(aquarium.profile, m.metric, latest.value):
+ 80             return f"Параметр {m.metric} досі поза межами профілю (останнє значення {latest.value})"
+ 81     elif event.type == "leak":
+ 82         latest = _latest(db, aquarium.id, "leak", usable_only=False)
+ 83         if latest is not None and latest.value != 0:
+ 84             return "Датчик досі фіксує протікання"
+ 85     elif event.type == "sensor_fault":
+ 86         latest = _latest(db, aquarium.id, m.metric, usable_only=False)
+ 87         if latest is not None and latest.quality == "invalid":
+ 88             return f"Датчик {m.metric} досі передає недостовірні значення"
+ 89     return None
+ 90
+ 91
+ 92 def acknowledge(db: Session, event: Event, user: User, now: datetime) -> Event:
+ 93     """Підтвердження «я бачу проблему»: можливе лише для активної події."""
+ 94     if event.resolved_at is not None:
+ 95         raise Conflict("Подію вже усунено")
+ 96     if event.acknowledged_at is not None:
+ 97         raise Conflict("Подію вже підтверджено")
+ 98     event.acknowledged_at = now
+ 99     audit(db, user.id, "event.acknowledge", {"event_id": event.id})
+100     db.commit()
+101     return event
+102
+103
+104 def resolve(db: Session, event: Event, user: User, now: datetime) -> Event:
+105     """Усунення події: лише якщо параметр повернувся в норму. Підтвердження не обов'язкове."""
+106     if event.resolved_at is not None:
+107         raise Conflict("Подію вже усунено")
+108     reason = why_not_normal(db, event)
+109     if reason is not None:
+110         raise Conflict(reason)
+111     event.resolved_at = now
+112     audit(db, user.id, "event.resolve", {"event_id": event.id})
+113     db.commit()
+114     return event
+
+В.5 Файл app/services/aggregates.py
+
+  1 """Агрегати показань: мінімум, максимум, середнє і кількість за годину та добу.
+  2
+  3 Година рахується за UTC, доба — за часовим поясом власника акваріума (users.timezone);
+  4 bucket_start завжди зберігається в UTC. Недостовірні (invalid) показання не враховуються.
+  5 """
+  6 from datetime import datetime, timedelta
+  7
+  8 from sqlalchemy import select, text
+  9 from sqlalchemy.orm import Session
+ 10
+ 11 from app.models import MeasurementAggregate
+ 12
+ 13 # Перерахунок останніх 48 годин враховує і пізні пакети з буфера ESP32
+ 14 ROLLUP_HOURS = 48
+ 15
+ 16 _UPSERT = """
+ 17     ON CONFLICT (aquarium_id, metric, period, bucket_start) DO UPDATE
+ 18     SET min_value = EXCLUDED.min_value, max_value = EXCLUDED.max_value,
+ 19         avg_value = EXCLUDED.avg_value, count = EXCLUDED.count
+ 20 """
+ 21 # Лише дописати відсутні агрегати, наявні не чіпати
+ 22 _KEEP = """
+ 23     ON CONFLICT (aquarium_id, metric, period, bucket_start) DO NOTHING
+ 24 """
+ 25
+ 26 _HOURLY_SELECT = """
+ 27     INSERT INTO measurement_aggregates (aquarium_id, metric, period, bucket_start, min_value, max_value, avg_value, count)
+ 28     SELECT aquarium_id, metric, 'hour', date_trunc('hour', measured_at),
+ 29            min(value), max(value), round(avg(value), 3), count(*)
+ 30     FROM measurements
+ 31     WHERE quality <> 'invalid'
+ 32       AND measured_at >= date_trunc('hour', CAST(:start AS timestamptz))
+ 33       AND measured_at < date_trunc('hour', CAST(:end AS timestamptz)) + interval '1 hour'
+ 34     GROUP BY aquarium_id, metric, date_trunc('hour', measured_at)
+ 35 """
+ 36
+ 37 # Доба власника: date_trunc у його поясі, потім назад в UTC. Дані беремо з запасом 2 доби,
+ 38 # щоб кожна доба, що перетинає [start; end), була порахована повністю
+ 39 _DAILY_SELECT = """
+ 40     INSERT INTO measurement_aggregates (aquarium_id, metric, period, bucket_start, min_value, max_value, avg_value, count)
+ 41     SELECT * FROM (
+ 42         SELECT m.aquarium_id, m.metric, 'day' AS period,
+ 43                date_trunc('day', m.measured_at AT TIME ZONE u.timezone) AT TIME ZONE u.timezone AS bucket_start,
+ 44                min(m.value), max(m.value), round(avg(m.value), 3), count(*)
+ 45         FROM measurements m
+ 46         JOIN aquariums a ON a.id = m.aquarium_id
+ 47         JOIN users u ON u.id = a.owner_id
+ 48         WHERE m.quality <> 'invalid'
+ 49           AND m.measured_at >= CAST(:start AS timestamptz) - interval '2 days'
+ 50           AND m.measured_at < CAST(:end AS timestamptz) + interval '2 days'
+ 51         GROUP BY m.aquarium_id, m.metric, u.timezone, date_trunc('day', m.measured_at AT TIME ZONE u.timezone)
+ 52     ) AS days
+ 53     WHERE bucket_start < CAST(:end AS timestamptz) AND bucket_start + interval '1 day' > CAST(:start AS timestamptz)
+ 54 """
+ 55
+ 56
+ 57 def recompute(db: Session, start: datetime, end: datetime, overwrite: bool = True) -> None:
+ 58     """Рахує агрегати всіх годин і діб, що перетинають проміжок [start; end). Без commit.
+ 59
+ 60     overwrite=True — наявні агрегати перезаписуються (upsert); overwrite=False — лише дописуються відсутні
+ 61     (так очищення не зіпсує агрегати старих періодів, від яких лишилися тільки показання з подіями).
+ 62     """
+ 63     params = {"start": start, "end": end}
+ 64     conflict = _UPSERT if overwrite else _KEEP
+ 65     db.execute(text(_HOURLY_SELECT + conflict), params)
+ 66     db.execute(text(_DAILY_SELECT + conflict), params)
+ 67
+ 68
+ 69 def rollup(db: Session, now: datetime) -> dict:
+ 70     """Задача планувальника: перерахунок агрегатів за останні 48 годин."""
+ 71     recompute(db, now - timedelta(hours=ROLLUP_HOURS), now)
+ 72     db.commit()
+ 73     return {"from": now - timedelta(hours=ROLLUP_HOURS), "to": now}
+ 74
+ 75
+ 76 def list_for_aquarium(
+ 77     db: Session, aquarium_id: int, metric: str, period: str, date_from: datetime | None, date_to: datetime | None
+ 78 ) -> list[MeasurementAggregate]:
+ 79     """Агрегати акваріума за параметром і періодом, за зростанням часу."""
+ 80     query = select(MeasurementAggregate).where(
+ 81         MeasurementAggregate.aquarium_id == aquarium_id,
+ 82         MeasurementAggregate.metric == metric,
+ 83         MeasurementAggregate.period == period,
+ 84     )
+ 85     if date_from:
+ 86         query = query.where(MeasurementAggregate.bucket_start >= date_from)
+ 87     if date_to:
+ 88         query = query.where(MeasurementAggregate.bucket_start <= date_to)
+ 89     return list(db.scalars(query.order_by(MeasurementAggregate.bucket_start)))
+
+В.6 Файл app/services/llm.py
+
+  1 """Короткий текстовий підсумок змін параметрів після обслуговування.
+  2
+  3 Основний шлях — мовна модель Google Gemini (REST generateContent). Запасний — шаблон з тих самих цифр:
+  4 коли немає ключа, усі моделі (основна і запасні) не відповіли після повторних спроб, помилка ключа
+  5 чи запиту або вичерпано добовий ліміт звернень.
+  6 У модель передаються лише тип обслуговування та агреговані цифри — без примітки, імен та email.
+  7 """
+  8 import json
+  9 import logging
+ 10 import time
+ 11 from datetime import datetime, timedelta
+ 12
+ 13 import httpx
+ 14 from sqlalchemy import func, select
+ 15 from sqlalchemy.orm import Session
+ 16
+ 17 from app.config import settings
+ 18 from app.models import AuditLog, MaintenanceRecord
+ 19 from app.services import comparison
+ 20 from app.services import settings as settings_service
+ 21 from app.services.audit import audit
+ 22 from app.services.errors import Conflict
+ 23
+ 24 logger = logging.getLogger("aquastar.llm")
+ 25
+ 26 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+ 27
+ 28 SYSTEM_PROMPT = {
+ 29     "uk": (
+ 30         "Ти — помічник системи моніторингу акваріума. За наданими цифрами напиши українською 3–5 речень про те, "
+ 31         "як змінилися температура, pH і рівень води після обслуговування. Лише факти з цифр. "
+ 32         "Заборонено: поради з лікування риб, поради з дозування будь-яких речовин, вигадані причини змін."
+ 33     ),
+ 34     "en": (
+ 35         "You are an assistant of an aquarium monitoring system. Using only the given numbers, write 3–5 sentences "
+ 36         "in English about how temperature, pH and water level changed after maintenance. Facts only. "
+ 37         "Forbidden: fish treatment advice, dosing advice for any substances, invented reasons for the changes."
+ 38     ),
+ 39 }
+ 40
+ 41 MAINTENANCE_NAMES = {
+ 42     "uk": {"water_change": "підміна води", "filter_cleaning": "чищення фільтра", "other": "інше обслуговування"},
+ 43     "en": {"water_change": "water change", "filter_cleaning": "filter cleaning", "other": "other maintenance"},
+ 44 }
+ 45 METRIC_NAMES = {
+ 46     "uk": {"temperature": "Температура", "ph": "pH", "level": "Рівень води"},
+ 47     "en": {"temperature": "Temperature", "ph": "pH", "level": "Water level"},
+ 48 }
+ 49 UNITS = {"temperature": " °C", "ph": "", "level": " %"}
+ 50
+ 51
+ 52 class LlmUnavailable(Exception):
+ 53     """Модель недоступна — треба будувати підсумок шаблоном."""
+ 54
+ 55
+ 56 class _AttemptFailed(Exception):
+ 57     """Невдала спроба звернення до однієї моделі.
+ 58
+ 59     retryable=True — тимчасова помилка (перевантаження, ліміт, таймаут, мережа): є сенс повторити
+ 60     і перейти до запасної моделі. False — помилка ключа чи запиту: повтор нічого не змінить.
+ 61     """
+ 62
+ 63     def __init__(self, reason: str, retryable: bool):
+ 64         super().__init__(reason)
+ 65         self.reason = reason
+ 66         self.retryable = retryable
+ 67
+ 68
+ 69 # Коди HTTP, за яких спробу повторюємо (429 — ліміт, 5xx — модель перевантажена або збій сервера)
+ 70 RETRY_STATUSES = {429, 500, 503, 504}
+ 71 # Паузи між спробами однієї моделі, с: після 1-ї невдачі — 2 с, після 2-ї — 4 с (разом 3 спроби)
+ 72 RETRY_DELAYS_S = (2, 4)
+ 73 ERROR_MESSAGE_MAX = 80
+ 74
+ 75
+ 76 def _model_payload(data: dict, locale: str) -> dict:
+ 77     """Дані для моделі: тип обслуговування, вікно і агреговані цифри (жодних персональних даних)."""
+ 78     return {
+ 79         "maintenance_type": MAINTENANCE_NAMES[locale][data["type"]],
+ 80         "window_hours": data["window_hours"],
+ 81         "metrics": data["metrics"],
+ 82     }
+ 83
+ 84
+ 85 def model_names() -> list[str]:
+ 86     """Порядок перебору моделей: основна GEMINI_MODEL, далі запасні з GEMINI_FALLBACK_MODELS (без повторів)."""
+ 87     names: list[str] = []
+ 88     for name in [settings.gemini_model, *settings.gemini_fallback_models.split(",")]:
+ 89         name = name.strip()
+ 90         if name and name not in names:
+ 91             names.append(name)
+ 92     return names
+ 93
+ 94
+ 95 def _error_reason(response) -> str:
+ 96     """Код HTTP і коротка частина error.message з відповіді Google (до 80 символів)."""
+ 97     try:
+ 98         message = str(response.json()["error"]["message"])
+ 99     except (KeyError, TypeError, ValueError):
+100         message = ""
+101     message = " ".join(message.split())
+102     if len(message) > ERROR_MESSAGE_MAX:
+103         message = message[: ERROR_MESSAGE_MAX - 1].rstrip() + "…"
+104     return f"HTTP {response.status_code}: {message}" if message else f"HTTP {response.status_code}"
+105
+106
+107 def _request_once(model: str, body: dict) -> str:
+108     """Одна спроба запиту до моделі. Невдача — _AttemptFailed з ознакою, чи варто повторювати."""
+109     try:
+110         response = httpx.post(
+111             GEMINI_URL.format(model=model),
+112             json=body,
+113             headers={"x-goog-api-key": settings.gemini_api_key},
+114             timeout=settings.gemini_timeout_s,
+115         )
+116     except httpx.TimeoutException as exc:
+117         raise _AttemptFailed(f"таймаут: {exc.__class__.__name__}", retryable=True) from exc
+118     except httpx.HTTPError as exc:
+119         raise _AttemptFailed(f"мережа: {exc.__class__.__name__}", retryable=True) from exc
+120     if response.status_code != 200:
+121         raise _AttemptFailed(_error_reason(response), retryable=response.status_code in RETRY_STATUSES)
+122     try:
+123         parts = response.json()["candidates"][0]["content"]["parts"]
+124         summary = "".join(p.get("text", "") for p in parts).strip()
+125     except (KeyError, IndexError, TypeError, ValueError) as exc:
+126         raise _AttemptFailed("неочікувана відповідь", retryable=False) from exc
+127     if not summary:
+128         raise _AttemptFailed("порожня відповідь", retryable=False)
+129     return summary
+130
+131
+132 def _pause(seconds: float) -> None:
+133     """Пауза між спробами (окрема функція, щоб у тестах її можна було замінити)."""
+134     time.sleep(seconds)
+135
+136
+137 def call_gemini(payload: dict, locale: str) -> tuple[str, str]:
+138     """Запит до Gemini з повторами і запасними моделями. Повертає (текст, назва моделі, що відповіла).
+139
+140     Кожна модель — до 3 спроб з паузами 2 і 4 с, якщо помилка тимчасова (429, 500, 503, 504, таймаут,
+141     мережа). Модель вичерпала спроби — переходимо до наступної. Помилка ключа чи запиту
+142     (400/401/403/404 тощо) — одразу LlmUnavailable, без перебору моделей. Усі моделі невдалі —
+143     LlmUnavailable з причиною останньої невдачі.
+144     """
+145     body = {
+146         "system_instruction": {"parts": [{"text": SYSTEM_PROMPT[locale]}]},
+147         "contents": [{"role": "user", "parts": [{"text": json.dumps(payload, ensure_ascii=False)}]}],
+148         # Мінімальний рівень міркувань: вони не потрібні для переказу цифр і не з'їдають ліміт відповіді
+149         "generationConfig": {
+150             "temperature": 0.3,
+151             "maxOutputTokens": 2048,
+152             "thinkingConfig": {"thinkingLevel": "minimal"},
+153         },
+154     }
+155     attempts = len(RETRY_DELAYS_S) + 1
+156     last_reason = "не задано модель"
+157     for model in model_names():
+158         for attempt in range(1, attempts + 1):
+159             try:
+160                 return _request_once(model, body), model
+161             except _AttemptFailed as exc:
+162                 last_reason = exc.reason
+163                 logger.warning("Gemini %s, спроба %d/%d: %s", model, attempt, attempts, exc.reason)
+164                 if not exc.retryable:
+165                     raise LlmUnavailable(exc.reason) from exc
+166                 if attempt < attempts:
+167                     _pause(RETRY_DELAYS_S[attempt - 1])
+168         logger.warning("Gemini %s вичерпала спроби, пробуємо наступну модель", model)
+169     raise LlmUnavailable(last_reason)
+170
+171
+172 def template_summary(data: dict, locale: str) -> str:
+173     """Запасний підсумок за шаблоном з тих самих цифр."""
+174     names = METRIC_NAMES[locale]
+175     hours = data["window_hours"]
+176     kind = MAINTENANCE_NAMES[locale][data["type"]]
+177     if locale == "en":
+178         lines = [f"Comparison of {hours} h before and after {kind}."]
+179     else:
+180         lines = [f"Порівняння {hours} год до і після: {kind}."]
+181     for metric, item in data["metrics"].items():
+182         before, after, unit = item["before"], item["after"], UNITS[metric]
+183         if before is None or after is None:
+184             lines.append(f"{names[metric]}: not enough data." if locale == "en" else f"{names[metric]}: недостатньо даних.")
+185             continue
+186         delta = item["delta_avg"]
+187         sign = "+" if delta > 0 else ""
+188         if locale == "en":
+189             lines.append(f"{names[metric]}: average {before['avg']}{unit} → {after['avg']}{unit} ({sign}{delta}).")
+190         else:
+191             lines.append(f"{names[metric]}: середнє {before['avg']}{unit} → {after['avg']}{unit} ({sign}{delta}).")
+192     return " ".join(lines)
+193
+194
+195 def model_calls_today(db: Session, now: datetime) -> int:
+196     """Скільки разів сьогодні (доба UTC) вже зверталися до моделі — за журналом аудиту."""
+197     day_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+198     query = select(func.count()).where(
+199         AuditLog.action == "llm.summary",
+200         AuditLog.created_at >= day_start,
+201         AuditLog.details.like('%"called_model": true%'),
+202     )
+203     return db.scalar(query) or 0
+204
+205
+206 def summarize(db: Session, record: MaintenanceRecord, now: datetime, user_id: int | None = None) -> MaintenanceRecord:
+207     """Будує підсумок для запису обслуговування і зберігає його в llm_summary.
+208
+209     Вікно порівняння ще не завершене — Conflict. У журнал пишеться, який шлях спрацював
+210     (user_id — хто запустив вручну; None — планувальник).
+211     """
+212     data = comparison.compare(db, record, now)
+213     if not data["complete"]:
+214         raise Conflict("Вікно порівняння ще не завершене — підсумок можна отримати пізніше")
+215     locale = record.aquarium.owner.locale if record.aquarium.owner.locale in SYSTEM_PROMPT else "uk"
+216
+217     called_model = False
+218     if not settings.gemini_api_key:
+219         path = "fallback: немає ключа"
+220     elif model_calls_today(db, now) >= settings_service.get_int(db, "llm_daily_limit"):
+221         path = "fallback: вичерпано добовий ліміт"
+222     else:
+223         called_model = True
+224         try:
+225             record.llm_summary, model = call_gemini(_model_payload(data, locale), locale)
+226             path = f"model: {model}"
+227         except LlmUnavailable as exc:
+228             logger.warning("Gemini недоступна: %s", exc)
+229             path = f"fallback: {exc}"
+230     if not path.startswith("model:"):
+231         record.llm_summary = template_summary(data, locale)
+232
+233     audit(db, user_id, "llm.summary", {"maintenance_id": record.id, "path": path, "called_model": called_model})
+234     db.commit()
+235     return record
+236
+237
+238 def run_pending(db: Session, now: datetime, batch_size: int = 20) -> dict:
+239     """Задача планувальника: підсумки для записів із завершеним вікном і порожнім llm_summary."""
+240     window = timedelta(hours=settings_service.get_int(db, "comparison_window_h"))
+241     query = (
+242         select(MaintenanceRecord)
+243         .where(MaintenanceRecord.llm_summary.is_(None), MaintenanceRecord.performed_at <= now - window)
+244         .order_by(MaintenanceRecord.performed_at)
+245         .limit(batch_size)
+246     )
+247     records = list(db.scalars(query))
+248     for record in records:
+249         summarize(db, record, now)
+250     return {"summarized": len(records)}
+
+ДОДАТОК Г
+
+Програмний код функцій адміністрування
+
+Г.1 Файл app/services/admin.py
+
+  1 """Адміністрування: користувачі, вузли, статистика системи, журнал аудиту."""
+  2 from datetime import datetime, timedelta
+  3
+  4 from sqlalchemy import func, or_, select
+  5 from sqlalchemy.orm import Session, selectinload
+  6
+  7 from app.models import Aquarium, AuditLog, Device, Event, Measurement, User
+  8 from app.security import generate_device_key, hash_device_key
+  9 from app.services import llm
+ 10 from app.services.audit import audit
+ 11 from app.services.errors import Conflict, NotFound
+ 12
+ 13
+ 14 # ---------- Користувачі ----------
+ 15
+ 16 def list_users(db: Session, q: str | None, role: str | None, is_active: bool | None, limit: int, offset: int) -> list[User]:
+ 17     """Пошук за email або ім'ям (без урахування регістру), фільтри за роллю й активністю."""
+ 18     query = select(User)
+ 19     if q:
+ 20         pattern = f"%{q.strip()}%"
+ 21         query = query.where(or_(User.email.ilike(pattern), User.full_name.ilike(pattern)))
+ 22     if role:
+ 23         query = query.where(User.role == role)
+ 24     if is_active is not None:
+ 25         query = query.where(User.is_active == is_active)
+ 26     return list(db.scalars(query.order_by(User.id).limit(limit).offset(offset)))
+ 27
+ 28
+ 29 def update_user(db: Session, admin: User, user_id: int, role: str | None, is_active: bool | None) -> User:
+ 30     """Змінює роль або блокує/розблоковує користувача.
+ 31
+ 32     Заблокувати себе чи зняти з себе права адміністратора не можна — інакше система може лишитися без адміна.
+ 33     """
+ 34     user = db.get(User, user_id)
+ 35     if user is None:
+ 36         raise NotFound("Користувача не знайдено")
+ 37     if user.id == admin.id and (is_active is False or role == "user"):
+ 38         raise Conflict("Не можна заблокувати себе або зняти з себе роль адміністратора")
+ 39     changes = {}
+ 40     if role is not None and role != user.role:
+ 41         changes["role"] = [user.role, role]
+ 42         user.role = role
+ 43     if is_active is not None and is_active != user.is_active:
+ 44         changes["is_active"] = [user.is_active, is_active]
+ 45         user.is_active = is_active
+ 46     audit(db, admin.id, "admin.user_update", {"user_id": user.id, "changes": changes})
+ 47     db.commit()
+ 48     return user
+ 49
+ 50
+ 51 # ---------- Вимірювальні вузли ----------
+ 52
+ 53 def is_online(device: Device, now: datetime) -> bool:
+ 54     """Вузол на зв'язку, якщо виходив на зв'язок не пізніше ніж 3 періоди вимірювань тому."""
+ 55     return device.last_seen_at is not None and now - device.last_seen_at <= timedelta(seconds=3 * device.interval_s)
+ 56
+ 57
+ 58 def list_devices(db: Session, now: datetime, limit: int, offset: int) -> list[dict]:
+ 59     """Усі вузли системи з власником, акваріумом і станом зв'язку."""
+ 60     query = (
+ 61         select(Device)
+ 62         .options(selectinload(Device.aquarium).selectinload(Aquarium.owner))
+ 63         .order_by(Device.id)
+ 64         .limit(limit)
+ 65         .offset(offset)
+ 66     )
+ 67     return [
+ 68         {
+ 69             "id": d.id,
+ 70             "name": d.name,
+ 71             "aquarium_id": d.aquarium_id,
+ 72             "aquarium_name": d.aquarium.name,
+ 73             "owner_id": d.aquarium.owner_id,
+ 74             "owner_email": d.aquarium.owner.email,
+ 75             "firmware_version": d.firmware_version,
+ 76             "interval_s": d.interval_s,
+ 77             "last_seen_at": d.last_seen_at,
+ 78             "is_active": d.is_active,
+ 79             "online": is_online(d, now),
+ 80         }
+ 81         for d in db.scalars(query)
+ 82     ]
+ 83
+ 84
+ 85 def _device(db: Session, device_id: int) -> Device:
+ 86     device = db.get(Device, device_id)
+ 87     if device is None:
+ 88         raise NotFound("Вузол не знайдено")
+ 89     return device
+ 90
+ 91
+ 92 def revoke_device(db: Session, admin: User, device_id: int) -> Device:
+ 93     """Відкликає ключ: вузол стає неактивним і отримує 401 на будь-який запит."""
+ 94     device = _device(db, device_id)
+ 95     device.is_active = False
+ 96     audit(db, admin.id, "admin.device_revoke", {"device_id": device.id})
+ 97     db.commit()
+ 98     return device
+ 99
+100
+101 def rotate_device_key(db: Session, admin: User, device_id: int) -> tuple[Device, str]:
+102     """Видає новий ключ (старий одразу перестає діяти) і активує вузол. Ключ показується один раз."""
+103     device = _device(db, device_id)
+104     api_key = generate_device_key()
+105     device.api_key_hash = hash_device_key(api_key)
+106     device.is_active = True
+107     audit(db, admin.id, "admin.device_rotate_key", {"device_id": device.id})
+108     db.commit()
+109     return device, api_key
+110
+111
+112 # ---------- Журнал і статистика ----------
+113
+114 def list_audit(
+115     db: Session, action: str | None, user_id: int | None, date_from: datetime | None, date_to: datetime | None,
+116     limit: int, offset: int,
+117 ) -> list[dict]:
+118     """Записи журналу аудиту, найновіші спочатку. action — префікс (напр. «auth.» або «admin.»)."""
+119     query = select(AuditLog, User.email).outerjoin(User, User.id == AuditLog.user_id)
+120     if action:
+121         query = query.where(AuditLog.action.startswith(action, autoescape=True))
+122     if user_id is not None:
+123         query = query.where(AuditLog.user_id == user_id)
+124     if date_from:
+125         query = query.where(AuditLog.created_at >= date_from)
+126     if date_to:
+127         query = query.where(AuditLog.created_at <= date_to)
+128     query = query.order_by(AuditLog.created_at.desc(), AuditLog.id.desc()).limit(limit).offset(offset)
+129     return [
+130         {"id": e.id, "user_id": e.user_id, "user_email": email, "action": e.action, "details": e.details, "created_at": e.created_at}
+131         for e, email in db.execute(query)
+132     ]
+133
+134
+135 def stats(db: Session, now: datetime) -> dict:
+136     """Зведення стану системи для адміністратора."""
+137     devices = list(db.scalars(select(Device)))
+138     online = sum(1 for d in devices if d.is_active and is_online(d, now))
+139     open_events = dict(
+140         db.execute(select(Event.type, func.count()).where(Event.resolved_at.is_(None)).group_by(Event.type)).all()
+141     )
+142     return {
+143         "users_total": db.scalar(select(func.count()).select_from(User)),
+144         "users_active": db.scalar(select(func.count()).select_from(User).where(User.is_active.is_(True))),
+145         "aquariums": db.scalar(select(func.count()).select_from(Aquarium)),
+146         "devices_total": len(devices),
+147         "devices_online": online,
+148         "devices_offline": len(devices) - online,
+149         "open_events": {t: open_events.get(t, 0) for t in ("out_of_range", "leak", "sensor_fault")},
+150         "measurements_24h": db.scalar(
+151             select(func.count()).select_from(Measurement).where(Measurement.received_at >= now - timedelta(hours=24))
+152         ),
+153         "llm_calls_today": llm.model_calls_today(db, now),
+154         "server_time": now,
+155     }
+
+Г.2 Файл app/services/settings.py
+
+  1 """Системні параметри: реєстр відомих ключів, читання зі значенням за замовчуванням, зміна з перевіркою."""
+  2 from dataclasses import dataclass
+  3 from datetime import datetime, timezone
+  4
+  5 from sqlalchemy import select
+  6 from sqlalchemy.orm import Session
+  7
+  8 from app.models import SystemSetting, User
+  9 from app.services.errors import InvalidValue, NotFound
+ 10
+ 11
+ 12 @dataclass(frozen=True)
+ 13 class SettingSpec:
+ 14     """Опис параметра: допустимий діапазон, значення за замовчуванням і пояснення."""
+ 15
+ 16     default: int
+ 17     min: int
+ 18     max: int
+ 19     description: str
+ 20
+ 21
+ 22 REGISTRY: dict[str, SettingSpec] = {
+ 23     "default_interval_s": SettingSpec(60, 10, 3600, "Період вимірювань нового вузла, с"),
+ 24     "raw_retention_days": SettingSpec(90, 7, 3650, "Скільки днів зберігати сирі показання"),
+ 25     "calibration_interval_days": SettingSpec(30, 1, 365, "Інтервал між калібруваннями датчиків, діб"),
+ 26     "llm_daily_limit": SettingSpec(50, 0, 10000, "Максимум звернень до мовної моделі за добу"),
+ 27     "rule_consecutive": SettingSpec(3, 1, 20, "Скільки показань поспіль поза межами створюють подію"),
+ 28     "fault_consecutive": SettingSpec(3, 1, 20, "Скільки недостовірних показань поспіль — несправність датчика"),
+ 29     "notify_repeat_min": SettingSpec(15, 1, 1440, "Через скільки хвилин повторювати непідтверджене сповіщення"),
+ 30     "comparison_window_h": SettingSpec(24, 1, 168, "Вікно порівняння «до/після» обслуговування, год"),
+ 31     "backup_keep": SettingSpec(7, 1, 100, "Скільки останніх резервних копій зберігати"),
+ 32 }
+ 33
+ 34
+ 35 def get_int(db: Session, key: str) -> int:
+ 36     """Значення параметра з БД; якщо його немає або воно зіпсоване — значення за замовчуванням."""
+ 37     spec = REGISTRY[key]
+ 38     row = db.get(SystemSetting, key)
+ 39     try:
+ 40         value = int(row.value) if row else spec.default
+ 41     except ValueError:
+ 42         return spec.default
+ 43     return value if spec.min <= value <= spec.max else spec.default
+ 44
+ 45
+ 46 def list_all(db: Session) -> list[dict]:
+ 47     """Усі відомі параметри: значення, межі, опис, хто і коли змінював."""
+ 48     rows = {s.key: s for s in db.scalars(select(SystemSetting))}
+ 49     emails = dict(db.execute(select(User.id, User.email)).all())
+ 50     result = []
+ 51     for key, spec in REGISTRY.items():
+ 52         row = rows.get(key)
+ 53         result.append(
+ 54             {
+ 55                 "key": key,
+ 56                 "value": get_int(db, key),
+ 57                 "default": spec.default,
+ 58                 "min": spec.min,
+ 59                 "max": spec.max,
+ 60                 "description": spec.description,
+ 61                 "updated_at": row.updated_at if row else None,
+ 62                 "updated_by": row.updated_by if row else None,
+ 63                 "updated_by_email": emails.get(row.updated_by) if row and row.updated_by else None,
+ 64             }
+ 65         )
+ 66     return result
+ 67
+ 68
+ 69 def set_value(db: Session, key: str, value: int, user_id: int) -> SystemSetting:
+ 70     """Змінює параметр (без commit). Невідомий ключ — NotFound, значення поза межами — InvalidValue."""
+ 71     spec = REGISTRY.get(key)
+ 72     if spec is None:
+ 73         raise NotFound(f"Параметр {key} не знайдено")
+ 74     if not spec.min <= value <= spec.max:
+ 75         raise InvalidValue(f"Значення {key} має бути від {spec.min} до {spec.max}")
+ 76     row = db.get(SystemSetting, key)
+ 77     if row is None:
+ 78         row = SystemSetting(key=key, value=str(value))
+ 79         db.add(row)
+ 80     row.value = str(value)
+ 81     row.updated_at = datetime.now(timezone.utc)
+ 82     row.updated_by = user_id
+ 83     return row
+
+Г.3 Файл app/services/backup.py
+
+  1 """Резервні копії: JSON усіх таблиць у gzip-файлі, створення, список, імпорт і відновлення.
+  2
+  3 Фото (папка media/) у копію не входять.
+  4 """
+  5 import gzip
+  6 import json
+  7 import re
+  8 from datetime import datetime
+  9 from decimal import Decimal
+ 10 from pathlib import Path
+ 11
+ 12 from sqlalchemy import DateTime, Numeric, select, text
+ 13 from sqlalchemy.orm import Session
+ 14
+ 15 from app.config import settings
+ 16 from app.database import Base
+ 17 from app.models import User
+ 18 from app.services import settings as settings_service
+ 19 from app.services.audit import audit
+ 20 from app.services.errors import InvalidValue, NotFound
+ 21
+ 22 FORMAT = "aquastar-backup"
+ 23 FORMAT_VERSION = 1
+ 24 # Порядок важливий: батьківські таблиці раніше за дочірні (зовнішні ключі)
+ 25 TABLE_ORDER = [
+ 26     "users", "system_settings", "audit_log", "limit_profiles", "aquariums", "devices",
+ 27     "calibrations", "measurements", "events", "maintenance_records", "measurement_aggregates",
+ 28 ]
+ 29 # Лише безпечні імена файлів: без шляхів і «..»
+ 30 NAME_RE = re.compile(r"^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*\.json\.gz$")
+ 31
+ 32
+ 33 def json_value(value):
+ 34     """Значення стовпця → JSON (дати в ISO 8601, Decimal — рядком, щоб не втратити точність)."""
+ 35     if isinstance(value, datetime):
+ 36         return value.isoformat()
+ 37     if isinstance(value, Decimal):
+ 38         return str(value)
+ 39     return value
+ 40
+ 41
+ 42 def _db_value(column, value):
+ 43     """Значення з JSON → тип стовпця БД."""
+ 44     if value is None:
+ 45         return None
+ 46     if isinstance(column.type, DateTime):
+ 47         return datetime.fromisoformat(value)
+ 48     if isinstance(column.type, Numeric):
+ 49         return Decimal(value)
+ 50     return value
+ 51
+ 52
+ 53 def backup_dir() -> Path:
+ 54     """Папка копій (створюється за потреби)."""
+ 55     path = settings.backup_path
+ 56     path.mkdir(parents=True, exist_ok=True)
+ 57     return path
+ 58
+ 59
+ 60 def safe_path(name: str) -> Path:
+ 61     """Шлях до файла копії за ім'ям; неприпустиме ім'я — InvalidValue."""
+ 62     if not NAME_RE.match(name) or ".." in name:
+ 63         raise InvalidValue("Неприпустиме ім'я файла копії")
+ 64     return backup_dir() / name
+ 65
+ 66
+ 67 def existing_path(name: str) -> Path:
+ 68     """Шлях до наявного файла копії або NotFound."""
+ 69     path = safe_path(name)
+ 70     if not path.is_file():
+ 71         raise NotFound("Копію не знайдено")
+ 72     return path
+ 73
+ 74
+ 75 def dump(db: Session, now: datetime) -> dict:
+ 76     """Знімок усіх таблиць у вигляді словника."""
+ 77     revision = db.scalar(text("SELECT version_num FROM alembic_version"))
+ 78     tables = {}
+ 79     for name in TABLE_ORDER:
+ 80         table = Base.metadata.tables[name]
+ 81         rows = db.execute(select(table).order_by(*table.primary_key.columns)).mappings()
+ 82         tables[name] = [{k: json_value(v) for k, v in row.items()} for row in rows]
+ 83     return {"format": FORMAT, "version": FORMAT_VERSION, "created_at": now.isoformat(), "alembic_revision": revision, "tables": tables}
+ 84
+ 85
+ 86 def info(path: Path) -> dict:
+ 87     """Ім'я, розмір і дата файла копії."""
+ 88     stat = path.stat()
+ 89     return {"name": path.name, "size_bytes": stat.st_size, "modified_at": datetime.fromtimestamp(stat.st_mtime).astimezone()}
+ 90
+ 91
+ 92 def list_backups() -> list[dict]:
+ 93     """Копії, найновіші спочатку."""
+ 94     files = [p for p in backup_dir().glob("*.json.gz") if p.is_file()]
+ 95     return [info(p) for p in sorted(files, key=lambda p: p.stat().st_mtime, reverse=True)]
+ 96
+ 97
+ 98 def prune(keep: int) -> list[str]:
+ 99     """Лишає лише keep найновіших копій, решту видаляє. Повертає імена видалених."""
+100     removed = []
+101     for item in list_backups()[keep:]:
+102         (backup_dir() / item["name"]).unlink()
+103         removed.append(item["name"])
+104     return removed
+105
+106
+107 def create(db: Session, now: datetime, user_id: int | None = None) -> dict:
+108     """Створює копію aquastar-YYYYMMDD-HHMMSS.json.gz і видаляє найстаріші понад backup_keep."""
+109     path = backup_dir() / f"aquastar-{now:%Y%m%d-%H%M%S}.json.gz"
+110     data = json.dumps(dump(db, now), ensure_ascii=False).encode("utf-8")
+111     path.write_bytes(gzip.compress(data))
+112     removed = prune(settings_service.get_int(db, "backup_keep"))
+113     audit(db, user_id, "backup.create", {"name": path.name, "removed": removed})
+114     db.commit()
+115     return {**info(path), "removed": removed}
+116
+117
+118 def load(raw: bytes) -> dict:
+119     """Розпаковує і перевіряє вміст копії; зіпсований файл — InvalidValue."""
+120     try:
+121         data = json.loads(gzip.decompress(raw).decode("utf-8"))
+122     except (OSError, EOFError, ValueError) as exc:
+123         raise InvalidValue("Файл не є резервною копією AquaStar (gzip з JSON)") from exc
+124     if not isinstance(data, dict) or data.get("format") != FORMAT or not isinstance(data.get("tables"), dict):
+125         raise InvalidValue("Файл не є резервною копією AquaStar")
+126     unknown = set(data["tables"]) - set(TABLE_ORDER)
+127     if unknown:
+128         raise InvalidValue(f"Невідомі таблиці в копії: {', '.join(sorted(unknown))}")
+129     return data
+130
+131
+132 def save_upload(db: Session, raw: bytes, filename: str | None, now: datetime, user_id: int) -> dict:
+133     """Імпорт копії з файла: перевіряє вміст і зберігає в папку копій (відновлення — окремою дією)."""
+134     load(raw)
+135     name = filename if filename and NAME_RE.match(filename) and ".." not in filename else None
+136     path = safe_path(name or f"aquastar-upload-{now:%Y%m%d-%H%M%S}.json.gz")
+137     path.write_bytes(raw)
+138     audit(db, user_id, "backup.upload", {"name": path.name})
+139     db.commit()
+140     return info(path)
+141
+142
+143 def restore(db: Session, name: str, user_id: int) -> dict:
+144     """Відновлює всю систему з копії однією транзакцією.
+145
+146     TRUNCATE … RESTART IDENTITY CASCADE → вставка в порядку зовнішніх ключів → setval послідовностей.
+147     Якщо щось піде не так, транзакція відкочується і дані лишаються як були.
+148     """
+149     data = load(existing_path(name).read_bytes())
+150     tables = [Base.metadata.tables[n] for n in TABLE_ORDER]
+151     db.execute(text("TRUNCATE " + ", ".join(t.name for t in tables) + " RESTART IDENTITY CASCADE"))
+152     counts = {}
+153     for table in tables:
+154         rows = data["tables"].get(table.name, [])
+155         if rows:
+156             values = [{c.name: _db_value(c, row.get(c.name)) for c in table.columns if c.name in row} for row in rows]
+157             db.execute(table.insert(), values)
+158         counts[table.name] = len(rows)
+159         if "id" in table.columns:
+160             db.execute(
+161                 text(f"SELECT setval(pg_get_serial_sequence('{table.name}', 'id'), COALESCE(MAX(id), 1), MAX(id) IS NOT NULL) FROM {table.name}")
+162             )
+163     # Адміністратора, що відновлює, у копії може не бути — тоді запис без user_id
+164     actor = user_id if db.get(User, user_id) is not None else None
+165     audit(db, actor, "backup.restore", {"name": name, "rows": sum(counts.values())})
+166     db.commit()
+167     return {"name": name, "restored_rows": counts}
+168
+169
+170 def delete(db: Session, name: str, user_id: int) -> None:
+171     """Видаляє файл копії."""
+172     existing_path(name).unlink()
+173     audit(db, user_id, "backup.delete", {"name": name})
+174     db.commit()
+
+Г.4 Файл app/routers/admin.py
+
+  1 """Адміністративне API: користувачі, вузли, системні параметри, журнал, статистика,
+  2 резервні копії, експорт, сертифікат TLS і ручний запуск фонових задач. Лише для role=admin."""
+  3 import json
+  4 from datetime import datetime, timezone
+  5 from typing import Literal
+  6
+  7 from fastapi import APIRouter, Depends, File, Query, Response, UploadFile, status
+  8 from fastapi.responses import FileResponse
+  9 from sqlalchemy.orm import Session
+ 10
+ 11 from app.database import get_db
+ 12 from app.deps import Pagination, pagination, require_admin
+ 13 from app.models import User
+ 14 from app.schemas.admin import (
+ 15     AdminDeviceOut,
+ 16     AdminUserUpdate,
+ 17     AuditOut,
+ 18     BackupCreated,
+ 19     BackupOut,
+ 20     JobResult,
+ 21     RestoreOut,
+ 22     RotatedKey,
+ 23     SettingIn,
+ 24     SettingOut,
+ 25     StatsOut,
+ 26     TlsOut,
+ 27 )
+ 28 from app.schemas.device import DeviceOut
+ 29 from app.schemas.user import UserOut
+ 30 from app.services import admin as admin_service
+ 31 from app.services import backup as backup_service
+ 32 from app.services import export as export_service
+ 33 from app.services import settings as settings_service
+ 34 from app.services import tls as tls_service
+ 35 from app.services.audit import audit
+ 36 from app.services.errors import NotFound
+ 37 from app.services.scheduler import JOBS
+ 38
+ 39 router = APIRouter(
+ 40     prefix="/admin",
+ 41     tags=["Адміністрування"],
+ 42     dependencies=[Depends(require_admin)],
+ 43     responses={403: {"description": "Потрібні права адміністратора"}},
+ 44 )
+ 45
+ 46
+ 47 def _now() -> datetime:
+ 48     return datetime.now(timezone.utc)
+ 49
+ 50
+ 51 # ---------- Користувачі ----------
+ 52
+ 53 @router.get("/users", response_model=list[UserOut], summary="Користувачі", description="Пошук `q` за email або ім'ям, фільтри `role` і `is_active`, пагінація.")
+ 54 def list_users(
+ 55     q: str | None = Query(None, description="Частина email або імені"),
+ 56     role: Literal["user", "admin"] | None = None,
+ 57     is_active: bool | None = None,
+ 58     page: Pagination = Depends(pagination),
+ 59     db: Session = Depends(get_db),
+ 60 ):
+ 61     """Повертає користувачів системи."""
+ 62     return admin_service.list_users(db, q, role, is_active, page.limit, page.offset)
+ 63
+ 64
+ 65 @router.patch(
+ 66     "/users/{user_id}",
+ 67     response_model=UserOut,
+ 68     summary="Змінити роль / заблокувати",
+ 69     description="`is_active: false` — блокування (вхід неможливий, чинний токен перестає діяти). "
+ 70     "Заблокувати себе чи зняти з себе роль admin — 409.",
+ 71     responses={404: {"description": "Користувача не знайдено"}, 409: {"description": "Дія над власним акаунтом"}},
+ 72 )
+ 73 def update_user(user_id: int, data: AdminUserUpdate, admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+ 74     """Змінює роль або активність користувача."""
+ 75     return admin_service.update_user(db, admin, user_id, data.role, data.is_active)
+ 76
+ 77
+ 78 # ---------- Вузли ----------
+ 79
+ 80 @router.get("/devices", response_model=list[AdminDeviceOut], summary="Усі вузли", description="Власник, акваріум, `last_seen_at`, прошивка і `online` (зв'язок не пізніше 3 × interval_s).")
+ 81 def list_devices(page: Pagination = Depends(pagination), db: Session = Depends(get_db)):
+ 82     """Повертає всі вузли системи."""
+ 83     return admin_service.list_devices(db, _now(), page.limit, page.offset)
+ 84
+ 85
+ 86 @router.post("/devices/{device_id}/revoke", response_model=DeviceOut, summary="Відкликати ключ вузла", description="Вузол стає неактивним: його запити отримують 401.")
+ 87 def revoke_device(device_id: int, admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+ 88     """Відкликає ключ вузла."""
+ 89     return admin_service.revoke_device(db, admin, device_id)
+ 90
+ 91
+ 92 @router.post("/devices/{device_id}/rotate-key", response_model=RotatedKey, summary="Новий ключ вузла", description="Старий ключ одразу перестає діяти, вузол активується. Новий `api_key` показується **лише один раз**.")
+ 93 def rotate_key(device_id: int, admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+ 94     """Видає вузлу новий ключ."""
+ 95     device, api_key = admin_service.rotate_device_key(db, admin, device_id)
+ 96     return RotatedKey(**DeviceOut.model_validate(device).model_dump(), api_key=api_key)
+ 97
+ 98
+ 99 # ---------- Системні параметри ----------
+100
+101 @router.get("/settings", response_model=list[SettingOut], summary="Системні параметри", description="Значення, межі, опис і хто/коли змінював.")
+102 def list_settings(db: Session = Depends(get_db)):
+103     """Повертає всі системні параметри."""
+104     return settings_service.list_all(db)
+105
+106
+107 @router.put(
+108     "/settings/{key}",
+109     response_model=SettingOut,
+110     summary="Змінити параметр",
+111     description="Невідомий ключ — 404, значення поза межами — 422.",
+112     responses={404: {"description": "Невідомий параметр"}, 422: {"description": "Значення поза межами"}},
+113 )
+114 def update_setting(key: str, data: SettingIn, admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+115     """Змінює системний параметр."""
+116     settings_service.set_value(db, key, data.value, admin.id)
+117     audit(db, admin.id, "settings.update", {"key": key, "value": data.value})
+118     db.commit()
+119     return next(s for s in settings_service.list_all(db) if s["key"] == key)
+120
+121
+122 # ---------- Журнал і статистика ----------
+123
+124 @router.get("/audit-log", response_model=list[AuditOut], summary="Журнал аудиту", description="Найновіші спочатку. `action` — префікс (`auth.`, `admin.`, `event.` …), `user_id`, проміжок `from`–`to`.")
+125 def audit_log(
+126     action: str | None = Query(None, description="Префікс дії"),
+127     user_id: int | None = None,
+128     date_from: datetime | None = Query(None, alias="from"),
+129     date_to: datetime | None = Query(None, alias="to"),
+130     page: Pagination = Depends(pagination),
+131     db: Session = Depends(get_db),
+132 ):
+133     """Повертає записи журналу аудиту."""
+134     return admin_service.list_audit(db, action, user_id, date_from, date_to, page.limit, page.offset)
+135
+136
+137 @router.get("/stats", response_model=StatsOut, summary="Статистика системи", description="Користувачі, акваріуми, вузли online/offline, відкриті події за типами, показання за 24 год, звернення до LLM сьогодні.")
+138 def stats(db: Session = Depends(get_db)):
+139     """Повертає зведення стану системи."""
+140     return admin_service.stats(db, _now())
+141
+142
+143 # ---------- Фонові задачі ----------
+144
+145 @router.post(
+146     "/jobs/{name}/run",
+147     response_model=JobResult,
+148     summary="Запустити фонову задачу зараз",
+149     description="`notify` — повтор сповіщень, `rollup` — агрегати, `llm` — підсумки, `retention` — очищення, `backup` — копія.",
+150     responses={404: {"description": "Невідома задача"}},
+151 )
+152 def run_job(name: str, admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+153     """Виконує фонову задачу негайно."""
+154     job = JOBS.get(name)
+155     if job is None:
+156         raise NotFound(f"Задачу {name} не знайдено; доступні: {', '.join(JOBS)}")
+157     audit(db, admin.id, "job.run", {"job": name})
+158     db.commit()
+159     result = job.func(db, _now())
+160     return JobResult(job=name, result=json.loads(json.dumps(result, default=str)))
+161
+162
+163 # ---------- Резервні копії ----------
+164
+165 @router.post("/backups", response_model=BackupCreated, status_code=status.HTTP_201_CREATED, summary="Створити резервну копію", description="JSON усіх таблиць у gzip; зберігаються останні `backup_keep` копій. Фото не входять.")
+166 def create_backup(admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+167     """Створює резервну копію зараз."""
+168     return backup_service.create(db, _now(), admin.id)
+169
+170
+171 @router.get("/backups", response_model=list[BackupOut], summary="Список копій")
+172 def list_backups():
+173     """Повертає файли копій, найновіші спочатку."""
+174     return backup_service.list_backups()
+175
+176
+177 @router.post("/backups/upload", response_model=BackupOut, status_code=status.HTTP_201_CREATED, summary="Завантажити копію (імпорт)", description="`multipart/form-data`, поле `file` — файл `.json.gz`. Вміст перевіряється; відновлення — окремою дією.")
+178 async def upload_backup(file: UploadFile = File(...), admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+179     """Зберігає завантажену копію."""
+180     return backup_service.save_upload(db, await file.read(), file.filename, _now(), admin.id)
+181
+182
+183 @router.get("/backups/{name}", summary="Завантажити файл копії", response_class=FileResponse, responses={404: {"description": "Копію не знайдено"}})
+184 def download_backup(name: str):
+185     """Віддає файл копії."""
+186     return FileResponse(backup_service.existing_path(name), media_type="application/gzip", filename=name)
+187
+188
+189 @router.post(
+190     "/backups/{name}/restore",
+191     response_model=RestoreOut,
+192     summary="Відновити систему з копії",
+193     description="**Замінює всі дані** вмістом копії однією транзакцією (у разі помилки нічого не змінюється). "
+194     "Після відновлення варто увійти знову.",
+195 )
+196 def restore_backup(name: str, admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+197     """Відновлює БД з копії."""
+198     return backup_service.restore(db, name, admin.id)
+199
+200
+201 @router.delete("/backups/{name}", status_code=status.HTTP_204_NO_CONTENT, summary="Видалити копію")
+202 def delete_backup(name: str, admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+203     """Видаляє файл копії."""
+204     backup_service.delete(db, name, admin.id)
+205     return Response(status_code=status.HTTP_204_NO_CONTENT)
+206
+207
+208 # ---------- Експорт ----------
+209
+210 @router.get("/export", summary="Експорт таблиці", description="Таблиці: " + ", ".join(export_service.EXPORTABLE) + ". Формат `json` або `csv`.")
+211 def export_table(
+212     table: Literal["aquariums", "limit_profiles", "measurements", "maintenance_records", "system_settings"],
+213     format: Literal["json", "csv"] = "json",
+214     db: Session = Depends(get_db),
+215 ):
+216     """Вивантажує таблицю у файл."""
+217     columns, rows = export_service.export_table(db, table)
+218     filename = f"{table}-{_now():%Y%m%d-%H%M%S}.{format}"
+219     headers = {"Content-Disposition": f'attachment; filename="{filename}"'}
+220     if format == "csv":
+221         return Response(export_service.to_csv(columns, rows), media_type="text/csv; charset=utf-8", headers=headers)
+222     content = json.dumps(rows, ensure_ascii=False, indent=1)
+223     return Response(content, media_type="application/json; charset=utf-8", headers=headers)
+224
+225
+226 # ---------- TLS ----------
+227
+228 @router.get("/tls", response_model=TlsOut, summary="Сертифікат TLS", description="Суб'єкт, видавець, строк дії, днів лишилося; `warning` — менше 30 днів. Немає файла — 404.")
+229 def tls_info():
+230     """Повертає стан сертифіката сервера."""
+231     return tls_service.cert_info(_now())
+232
+233
+234 @router.post(
+235     "/tls",
+236     response_model=TlsOut,
+237     summary="Замінити сертифікат TLS",
+238     description="`multipart/form-data`: `cert` (PEM) і `key` (PEM без пароля). Перевіряється, що вони утворюють пару "
+239     "і сертифікат не прострочений (інакше 422). Діє після перезапуску сервера.",
+240 )
+241 async def tls_upload(
+242     cert: UploadFile = File(...), key: UploadFile = File(...), admin: User = Depends(require_admin), db: Session = Depends(get_db)
+243 ):
+244     """Замінює сертифікат і ключ сервера."""
+245     return tls_service.replace(db, await cert.read(), await key.read(), admin.id, _now())
