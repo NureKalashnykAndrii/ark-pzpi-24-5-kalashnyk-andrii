@@ -1,0 +1,7 @@
+{
+  "name": "aquacore",
+  "version": "1.0.0",
+  "description": "Логіка вимірювального вузла без залежності від Arduino",
+  "dependencies": [{ "owner": "bblanchon", "name": "ArduinoJson", "version": "^7.0.0" }],
+  "build": { "flags": ["-Wall", "-Wextra"] }
+}
