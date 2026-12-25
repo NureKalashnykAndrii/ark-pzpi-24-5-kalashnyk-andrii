@@ -1,0 +1,155 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">AquaStar</string>
+
+    <string name="back">Назад</string>
+    <string name="retry">Спробувати ще раз</string>
+    <string name="save">Зберегти</string>
+    <string name="saved">Збережено</string>
+    <string name="cancel">Скасувати</string>
+    <string name="ok">Гаразд</string>
+    <string name="next">Продовжити</string>
+    <string name="close">Закрити</string>
+    <string name="stale">Показано раніше отримані дані</string>
+
+    <string name="tab_aquariums">Акваріуми</string>
+    <string name="tab_events">Події</string>
+    <string name="tab_settings">Налаштування</string>
+
+    <string name="login_subtitle">Моніторинг акваріумів</string>
+    <string name="login_server">Адреса сервера</string>
+    <string name="login_check">Перевірити зв\'язок</string>
+    <string name="login_check_ok">Сервер відповідає</string>
+    <string name="login_email">Електронна пошта</string>
+    <string name="login_password">Пароль</string>
+    <string name="login_submit">Увійти</string>
+    <string name="login_register_hint">Обліковий запис створюється у вебклієнті.</string>
+    <string name="server_malformed">Це не адреса сервера. Приклад: http://192.168.0.10:8080</string>
+    <string name="server_insecure">Адреса http:// дозволена лише для цього комп\'ютера або домашньої мережі. Для інших адрес потрібен https://</string>
+
+    <string name="state_leak">Протікання</string>
+    <string name="state_fault">Несправність датчика</string>
+    <string name="state_deviation">Поза межами</string>
+    <string name="state_offline">Немає зв\'язку</string>
+    <string name="state_no_device">Без вузла</string>
+    <string name="state_normal">Норма</string>
+    <string name="metric_temperature">Температура</string>
+    <string name="metric_ph">pH</string>
+    <string name="metric_level">Рівень води</string>
+    <string name="metric_leak">Протікання</string>
+    <string name="leak_yes">Датчик фіксує воду</string>
+    <string name="leak_no">Сухо</string>
+    <string name="quality_suspect">Сумнівне</string>
+    <string name="quality_invalid">Недостовірне</string>
+    <string name="outside">Поза межами профілю</string>
+    <string name="water_fresh">Прісна вода</string>
+    <string name="water_marine">Морська вода</string>
+    <string name="volume">%1$s л</string>
+    <string name="limits">Межі: %1$s</string>
+    <string name="no_limits">Профіль меж не призначено</string>
+    <string name="measured">Виміряно %1$s</string>
+    <string name="no_readings">Показань ще немає</string>
+
+    <string name="aquariums_empty">Акваріумів ще немає. Додайте перший у вебклієнті.</string>
+    <string name="open_events">Неусунених подій: %1$d</string>
+    <string name="scan">Сканувати QR-код</string>
+    <string name="readings">Поточні показання</string>
+    <string name="aquarium_gone">Цього акваріума вже немає</string>
+
+    <string name="device">Вузол</string>
+    <string name="device_online">На зв\'язку</string>
+    <string name="device_offline">Не на зв\'язку</string>
+    <string name="device_seen">Останнє повідомлення: %1$s</string>
+    <string name="device_never">Вузол ще не виходив на зв\'язок</string>
+    <string name="device_open">Вузол і калібрування</string>
+    <string name="device_firmware">Версія прошивки: %1$s</string>
+    <string name="device_revoked">Ключ вузла відкликано адміністратором</string>
+    <string name="device_none">До цього акваріума вузол ще не під\'єднано. Після створення застосунок один раз покаже його ключ.</string>
+    <string name="device_name">Назва вузла</string>
+    <string name="device_create">Створити вузол</string>
+    <string name="device_interval">Інтервал вимірювань, с</string>
+    <string name="device_interval_hint">Від 10 до 3600. Вузол застосує новий інтервал, щойно звернеться до сервера.</string>
+    <string name="device_raw">Сирі показання</string>
+    <string name="device_key">Ключ вузла</string>
+    <string name="device_key_text">Збережіть ключ зараз: система показує його лише один раз. Його потрібно вписати в налаштування вузла.</string>
+    <string name="copy">Копіювати</string>
+    <string name="copied">Ключ скопійовано</string>
+
+    <string name="calibration">Калібрування pH</string>
+    <string name="calibration_step">Крок %1$d із 3</string>
+    <string name="calibration_dip">Промийте датчик, занурте його в розчин pH %1$s і дочекайтеся сталого значення.</string>
+    <string name="calibration_wait">Чекаю на нове показання вузла…</string>
+    <string name="calibration_raw">Сире значення: %1$s</string>
+    <string name="calibration_capture">Зафіксувати</string>
+    <string name="calibration_close">Значення майже таке, як у першому розчині. Перевірте, чи датчик у розчині pH 4,00.</string>
+    <string name="calibration_fast">Вимірювати кожні 10 с</string>
+    <string name="calibration_fast_on">Вузол вимірює кожні 10 с. Після калібрування повернеться попередній інтервал: %1$d с.</string>
+    <string name="calibration_slope">Нахил: %1$s</string>
+    <string name="calibration_offset">Зсув: %1$s</string>
+    <string name="calibration_done">Калібрування збережено. Вузол застосує його, щойно звернеться до сервера.</string>
+    <string name="calibration_restart">Почати спочатку</string>
+
+    <string name="maintenance">Обслуговування</string>
+    <string name="maintenance_empty">Записів обслуговування ще немає</string>
+    <string name="maintenance_add">Новий запис</string>
+    <string name="maintenance_type">Вид робіт</string>
+    <string name="maintenance_water_change">Підміна води</string>
+    <string name="maintenance_filter_cleaning">Чищення фільтра</string>
+    <string name="maintenance_other">Інше</string>
+    <string name="maintenance_time">Час</string>
+    <string name="maintenance_note">Примітка</string>
+    <string name="maintenance_photo">Фото</string>
+    <string name="photo_camera">Зняти</string>
+    <string name="photo_gallery">Вибрати з галереї</string>
+    <string name="photo_remove">Прибрати фото</string>
+    <string name="photo_failed">Не вдалося прочитати це фото</string>
+    <string name="photo_not_sent">Запис збережено, але фото не надіслано. Натисніть «Зберегти» ще раз, щоб повторити.</string>
+    <string name="camera_denied">Без дозволу на камеру це не працює. Дозвіл можна надати в налаштуваннях телефона.</string>
+
+    <string name="scan_hint">Наведіть камеру на QR-код акваріума</string>
+    <string name="scan_foreign">Це не QR-код AquaStar</string>
+    <string name="scan_unknown">Серед ваших акваріумів такого немає</string>
+    <string name="scan_again">Сканувати ще раз</string>
+    <string name="scan_allow">Дозволити камеру</string>
+
+    <string name="events_empty">Подій немає</string>
+    <string name="event_leak">Протікання</string>
+    <string name="event_out_of_range">Вихід за межі</string>
+    <string name="event_sensor_fault">Несправність датчика</string>
+    <string name="event_active">Активна</string>
+    <string name="event_acknowledged">Підтверджена</string>
+    <string name="event_resolved">Усунена</string>
+    <string name="event_acknowledge">Підтвердити</string>
+    <string name="event_resolve">Усунено</string>
+    <string name="event_value">%1$s: %2$s</string>
+
+    <string name="settings_language">Мова</string>
+    <string name="settings_account">Обліковий запис</string>
+    <string name="settings_watch">Сповіщення про події</string>
+    <string name="settings_watch_hint">Застосунок перевіряє сервер кожні 15 секунд, навіть коли його згорнуто. Про це нагадує постійний рядок у шторці.</string>
+    <string name="settings_watch_denied">Android не дозволяє застосунку показувати сповіщення. Дозвольте їх у налаштуваннях телефона.</string>
+    <string name="settings_logout">Вийти</string>
+    <string name="settings_version">Версія %1$s</string>
+
+    <string name="channel_watch">Стеження за сервером</string>
+    <string name="channel_events">Події</string>
+    <string name="channel_leak">Протікання</string>
+    <string name="watch_active">Стежу за подіями</string>
+    <string name="watch_offline">Сервер недоступний</string>
+    <string name="notification_title">%1$s: %2$s</string>
+
+    <string name="error_offline">Немає зв\'язку із сервером. Перевірте, чи він працює.</string>
+    <string name="error_not_aquastar">За цією адресою відповідає не AquaStar</string>
+    <string name="error_server">Помилка сервера (%1$d)</string>
+    <string name="error_invalid">Перевірте введені дані: сервер їх не прийняв</string>
+    <string name="error_session">Сеанс завершено, увійдіть знову</string>
+    <string name="error_not_found">Не знайдено: можливо, запис уже видалено</string>
+    <string name="error_bad_credentials">Неправильна пошта або пароль</string>
+    <string name="error_device_exists">В акваріума вже є вузол</string>
+    <string name="error_already_resolved">Подію вже усунено</string>
+    <string name="error_already_acknowledged">Подію вже підтверджено</string>
+    <string name="error_still_outside">Ще не можна усунути: параметр досі поза межами профілю</string>
+    <string name="error_still_leaking">Ще не можна усунути: датчик досі фіксує протікання</string>
+    <string name="error_still_faulty">Ще не можна усунути: датчик досі передає недостовірні значення</string>
+    <string name="error_photo_too_large">Фото більше за 5 МБ</string>
+</resources>

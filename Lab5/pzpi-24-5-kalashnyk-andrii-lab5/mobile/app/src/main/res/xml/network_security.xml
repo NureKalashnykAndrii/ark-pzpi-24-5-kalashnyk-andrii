@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Незахищений http дозволено тут, але адресу обмежує ServerAddress: лише localhost і приватні мережі.
+     Сертифікати користувача потрібні для самопідписаного сертифіката власного сервера. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="user" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

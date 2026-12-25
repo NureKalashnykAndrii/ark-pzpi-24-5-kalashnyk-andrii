@@ -1,0 +1,16 @@
+# Секрети й дані не мають потрапити в образ
+.env
+.env.*
+media
+backups
+certs
+
+.venv
+venv
+tests
+pytest.ini
+.pytest_cache
+**/__pycache__
+**/*.pyc
+Dockerfile
+.dockerignore

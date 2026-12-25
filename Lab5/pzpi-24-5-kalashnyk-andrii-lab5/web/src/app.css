@@ -1,0 +1,84 @@
+:root {
+  color-scheme: light;
+  --bg: #f4f7f7;
+  --surface: #ffffff;
+  --text: #16262a;
+  --muted: #55666b;
+  --line: #d5dfe0;
+  --accent: #0f766e;
+  --accent-soft: #e3f2f0;
+  --success: #1b6e3c;
+  --success-soft: #e4f3e9;
+  --warning: #8a5300;
+  --warning-soft: #fcf0d9;
+  --danger: #b3261e;
+  --danger-soft: #fbe9e7;
+  --radius: 10px;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  line-height: 1.45;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); }
+h1 { font-size: 1.6rem; margin: 0; }
+h2 { font-size: 1.15rem; margin: 0 0 0.75rem; }
+h3 { font-size: 1rem; margin: 0 0 0.5rem; }
+p { margin: 0 0 0.75rem; }
+a { color: var(--accent); }
+img { max-width: 100%; }
+:focus-visible { outline: 3px solid #5cc4ba; outline-offset: 2px; }
+
+/* Кнопки */
+button, .button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem;
+  min-height: 2.5rem; padding-block: 0.4rem; padding-inline: 0.9rem;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--text);
+  font: inherit; text-decoration: none; cursor: pointer;
+}
+button:hover:not(:disabled), .button:hover { border-color: var(--accent); }
+button:disabled { opacity: 0.55; cursor: default; }
+button.primary, .button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+button.danger { color: var(--danger); border-color: var(--danger); }
+button.small { min-height: 2rem; padding-block: 0.15rem; padding-inline: 0.6rem; font-size: 0.9rem; }
+
+/* Форми */
+form { display: grid; gap: 0.9rem; }
+label { display: grid; gap: 0.25rem; font-size: 0.92rem; color: var(--muted); }
+label.check { display: flex; align-items: center; gap: 0.5rem; color: var(--text); }
+input, select, textarea {
+  width: 100%; min-height: 2.5rem; padding-block: 0.4rem; padding-inline: 0.65rem;
+  border: 1px solid #9fb0b3; border-radius: 8px; background: #fff; color: var(--text); font: inherit;
+}
+input[type='checkbox'] { width: 1.15rem; min-height: 1.15rem; flex: none; accent-color: var(--accent); }
+textarea { min-height: 5rem; resize: vertical; }
+.fields { display: grid; gap: 0.9rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); }
+
+/* Блоки сторінки */
+.page-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; margin-block-end: 1.25rem; }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; }
+.stack { display: grid; gap: 1.25rem; }
+.stack > *, .columns > * { min-width: 0; }
+.columns { display: grid; gap: 1.25rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 21rem), 1fr)); align-items: start; }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 1.1rem; }
+.muted { color: var(--muted); }
+.note { font-size: 0.9rem; color: var(--muted); }
+.error-text { color: var(--danger); }
+.key { display: block; padding: 0.7rem; background: var(--accent-soft); border-radius: 8px; overflow-wrap: anywhere; user-select: all; }
+
+/* Таблиці: на вузькому екрані прокручуються всередині себе, а не разом зі сторінкою */
+.table-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 0.94rem; }
+th, td { padding-block: 0.55rem; padding-inline: 0.6rem; text-align: start; border-block-end: 1px solid var(--line); vertical-align: middle; }
+th { font-weight: 600; color: var(--muted); font-size: 0.86rem; }
+td.number, th.number { text-align: end; font-variant-numeric: tabular-nums; }
+td.number, td.nowrap { white-space: nowrap; }
+@media (max-width: 600px) {
+  .wide-only { display: none; }
+}
+
+/* Друк QR-коду: на аркуші лишається тільки етикетка */
+@media print {
+  body:has(.print-area) * { visibility: hidden; }
+  body:has(.print-area) .print-area, body:has(.print-area) .print-area * { visibility: visible; }
+  .print-area { position: fixed; inset: 0; }
+}

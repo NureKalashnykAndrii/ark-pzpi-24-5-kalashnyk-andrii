@@ -1,0 +1,153 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="back">Back</string>
+    <string name="retry">Try again</string>
+    <string name="save">Save</string>
+    <string name="saved">Saved</string>
+    <string name="cancel">Cancel</string>
+    <string name="ok">OK</string>
+    <string name="next">Continue</string>
+    <string name="close">Close</string>
+    <string name="stale">Showing previously received data</string>
+
+    <string name="tab_aquariums">Aquariums</string>
+    <string name="tab_events">Events</string>
+    <string name="tab_settings">Settings</string>
+
+    <string name="login_subtitle">Aquarium monitoring</string>
+    <string name="login_server">Server address</string>
+    <string name="login_check">Check connection</string>
+    <string name="login_check_ok">The server responds</string>
+    <string name="login_email">Email</string>
+    <string name="login_password">Password</string>
+    <string name="login_submit">Log in</string>
+    <string name="login_register_hint">Create an account in the web client.</string>
+    <string name="server_malformed">This is not a server address. Example: http://192.168.0.10:8080</string>
+    <string name="server_insecure">http:// is allowed only for this computer or a home network. Other addresses need https://</string>
+
+    <string name="state_leak">Leak</string>
+    <string name="state_fault">Sensor fault</string>
+    <string name="state_deviation">Out of range</string>
+    <string name="state_offline">No connection</string>
+    <string name="state_no_device">No device</string>
+    <string name="state_normal">Normal</string>
+    <string name="metric_temperature">Temperature</string>
+    <string name="metric_ph">pH</string>
+    <string name="metric_level">Water level</string>
+    <string name="metric_leak">Leak</string>
+    <string name="leak_yes">The sensor detects water</string>
+    <string name="leak_no">Dry</string>
+    <string name="quality_suspect">Suspect</string>
+    <string name="quality_invalid">Invalid</string>
+    <string name="outside">Outside the profile limits</string>
+    <string name="water_fresh">Fresh water</string>
+    <string name="water_marine">Marine water</string>
+    <string name="volume">%1$s L</string>
+    <string name="limits">Limits: %1$s</string>
+    <string name="no_limits">No limit profile assigned</string>
+    <string name="measured">Measured %1$s</string>
+    <string name="no_readings">No readings yet</string>
+
+    <string name="aquariums_empty">No aquariums yet. Add the first one in the web client.</string>
+    <string name="open_events">Unresolved events: %1$d</string>
+    <string name="scan">Scan QR code</string>
+    <string name="readings">Current readings</string>
+    <string name="aquarium_gone">This aquarium no longer exists</string>
+
+    <string name="device">Device</string>
+    <string name="device_online">Online</string>
+    <string name="device_offline">Offline</string>
+    <string name="device_seen">Last message: %1$s</string>
+    <string name="device_never">The device has never connected</string>
+    <string name="device_open">Device and calibration</string>
+    <string name="device_firmware">Firmware version: %1$s</string>
+    <string name="device_revoked">The device key was revoked by the administrator</string>
+    <string name="device_none">No device is connected to this aquarium yet. After creation the app shows its key once.</string>
+    <string name="device_name">Device name</string>
+    <string name="device_create">Create device</string>
+    <string name="device_interval">Measurement interval, s</string>
+    <string name="device_interval_hint">From 10 to 3600. The device applies the new interval the next time it contacts the server.</string>
+    <string name="device_raw">Raw readings</string>
+    <string name="device_key">Device key</string>
+    <string name="device_key_text">Save the key now: it is shown only once. Enter it in the device settings.</string>
+    <string name="copy">Copy</string>
+    <string name="copied">Key copied</string>
+
+    <string name="calibration">pH calibration</string>
+    <string name="calibration_step">Step %1$d of 3</string>
+    <string name="calibration_dip">Rinse the sensor, put it in the pH %1$s solution and wait for a stable value.</string>
+    <string name="calibration_wait">Waiting for a new reading from the device…</string>
+    <string name="calibration_raw">Raw value: %1$s</string>
+    <string name="calibration_capture">Record</string>
+    <string name="calibration_close">The value is almost the same as in the first solution. Check that the sensor is in the pH 4.00 solution.</string>
+    <string name="calibration_fast">Measure every 10 s</string>
+    <string name="calibration_fast_on">The device measures every 10 s. After calibration the previous interval returns: %1$d s.</string>
+    <string name="calibration_slope">Slope: %1$s</string>
+    <string name="calibration_offset">Offset: %1$s</string>
+    <string name="calibration_done">Calibration saved. The device applies it the next time it contacts the server.</string>
+    <string name="calibration_restart">Start over</string>
+
+    <string name="maintenance">Maintenance</string>
+    <string name="maintenance_empty">No maintenance records yet</string>
+    <string name="maintenance_add">New record</string>
+    <string name="maintenance_type">Type of work</string>
+    <string name="maintenance_water_change">Water change</string>
+    <string name="maintenance_filter_cleaning">Filter cleaning</string>
+    <string name="maintenance_other">Other</string>
+    <string name="maintenance_time">Time</string>
+    <string name="maintenance_note">Note</string>
+    <string name="maintenance_photo">Photo</string>
+    <string name="photo_camera">Take photo</string>
+    <string name="photo_gallery">Choose from gallery</string>
+    <string name="photo_remove">Remove photo</string>
+    <string name="photo_failed">Could not read this photo</string>
+    <string name="photo_not_sent">The record is saved, but the photo was not sent. Tap Save again to retry.</string>
+    <string name="camera_denied">This does not work without camera access. You can allow it in the phone settings.</string>
+
+    <string name="scan_hint">Point the camera at the aquarium QR code</string>
+    <string name="scan_foreign">This is not an AquaStar QR code</string>
+    <string name="scan_unknown">None of your aquariums has this code</string>
+    <string name="scan_again">Scan again</string>
+    <string name="scan_allow">Allow camera</string>
+
+    <string name="events_empty">No events</string>
+    <string name="event_leak">Leak</string>
+    <string name="event_out_of_range">Out of range</string>
+    <string name="event_sensor_fault">Sensor fault</string>
+    <string name="event_active">Active</string>
+    <string name="event_acknowledged">Acknowledged</string>
+    <string name="event_resolved">Resolved</string>
+    <string name="event_acknowledge">Acknowledge</string>
+    <string name="event_resolve">Resolved</string>
+    <string name="event_value">%1$s: %2$s</string>
+
+    <string name="settings_language">Language</string>
+    <string name="settings_account">Account</string>
+    <string name="settings_watch">Event notifications</string>
+    <string name="settings_watch_hint">The app checks the server every 15 seconds, even in the background. A permanent notification shows this.</string>
+    <string name="settings_watch_denied">Android does not let the app show notifications. Allow them in the phone settings.</string>
+    <string name="settings_logout">Log out</string>
+    <string name="settings_version">Version %1$s</string>
+
+    <string name="channel_watch">Server watch</string>
+    <string name="channel_events">Events</string>
+    <string name="channel_leak">Leak</string>
+    <string name="watch_active">Watching for events</string>
+    <string name="watch_offline">Server unavailable</string>
+    <string name="notification_title">%1$s: %2$s</string>
+
+    <string name="error_offline">No connection to the server. Check that it is running.</string>
+    <string name="error_not_aquastar">This address is not an AquaStar server</string>
+    <string name="error_server">Server error (%1$d)</string>
+    <string name="error_invalid">Check the data: the server did not accept it</string>
+    <string name="error_session">The session has ended, log in again</string>
+    <string name="error_not_found">Not found: it may have been deleted</string>
+    <string name="error_bad_credentials">Wrong email or password</string>
+    <string name="error_device_exists">The aquarium already has a device</string>
+    <string name="error_already_resolved">The event is already resolved</string>
+    <string name="error_already_acknowledged">The event is already acknowledged</string>
+    <string name="error_still_outside">Cannot resolve yet: the parameter is still outside the profile limits</string>
+    <string name="error_still_leaking">Cannot resolve yet: the sensor still detects a leak</string>
+    <string name="error_still_faulty">Cannot resolve yet: the sensor still sends invalid values</string>
+    <string name="error_photo_too_large">The photo is larger than 5 MB</string>
+</resources>
